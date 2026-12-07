@@ -26,6 +26,7 @@ type Transaction = Tables<'transactions'>;
 type BudgetWithUsage = Budget & { usage: number };
 
 export interface MonthItem extends FixedExpense {
+  activeInPeriod: boolean;
   categoryName: string;
   checklist: Checklist | null;
 }
@@ -153,6 +154,7 @@ function BudgetConfigurationDialog({
 
 export function MonthPanel({
   period,
+  currentPeriod,
   categories,
   budgets,
   items,
@@ -161,6 +163,7 @@ export function MonthPanel({
   transactions,
 }: {
   period: string;
+  currentPeriod: string;
   categories: Category[];
   budgets: BudgetWithUsage[];
   items: MonthItem[];
@@ -171,6 +174,8 @@ export function MonthPanel({
   const expenseCategories = categories.filter((category) => category.type === 'EXPENSE' && category.is_active);
   const displayedCategories = budgetedCategories(categories, budgets);
   const budgetByCategory = new Map(budgets.map((budget) => [budget.category_id, budget]));
+  const checklistItems = items.filter((item) => item.activeInPeriod || item.checklist?.is_paid);
+  const inactiveItems = items.filter((item) => !item.activeInPeriod && !item.checklist?.is_paid);
   const [toggleState, toggleAction] = useActionState(toggleFixedExpense, {});
   const [copyState, copyAction, copyPending] = useActionState(copyPreviousBudgets, {});
 
@@ -219,7 +224,7 @@ export function MonthPanel({
       <section className="rounded-2xl border border-zinc-200/80 bg-white p-6 shadow-xs dark:border-zinc-800 dark:bg-zinc-900">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex items-center gap-2.5"><CheckCircle2 className="h-5 w-5" /><div><h2 className="text-lg font-semibold">Checklist de gastos fijos · {period}</h2><p className="text-sm text-zinc-500">Marca cada recibo con el monto real y el origen del pago.</p></div></div>
-          <RegistrationDialog title="Añadir gasto fijo" description="Crea una plantilla para tus recibos y suscripciones." trigger="Añadir gasto fijo">
+          <RegistrationDialog title="Añadir gasto fijo" description={`Se añadirá desde ${currentPeriod} (mes actual de Lima), independientemente del mes consultado.`} trigger="Añadir gasto fijo">
             <ActionForm action={saveFixedExpense}>
               <label className="block text-sm">Nombre<input name="name" required maxLength={100} placeholder="Internet, luz..." className={fieldClass} /></label>
               <label className="block text-sm">Categoría<select name="categoryId" required className={selectClass}>{expenseCategories.map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}</select></label>
@@ -228,9 +233,9 @@ export function MonthPanel({
           </RegistrationDialog>
         </div>
         <Message state={toggleState} />
-        {items.length === 0 ? <p className="mt-5 text-sm text-zinc-500">Todavía no hay gastos fijos configurados.</p> : <ul className="mt-5 divide-y divide-zinc-200 dark:divide-zinc-800">
-          {items.map((item) => <li key={item.id} className="flex flex-col gap-3 py-4 sm:flex-row sm:items-center sm:justify-between">
-            <div><p className="font-medium">{item.name}</p><p className="text-xs text-zinc-500">{item.categoryName} · {item.currency} {item.estimated_amount.toFixed(2)} · vence el día {item.due_day}</p>{item.checklist?.is_paid && <p className="text-xs text-emerald-600">Pagado: {item.checklist.actual_amount?.toFixed(2)}</p>}</div>
+        {checklistItems.length === 0 ? <p className="mt-5 text-sm text-zinc-500">No hay gastos fijos para este mes.</p> : <ul className="mt-5 divide-y divide-zinc-200 dark:divide-zinc-800">
+          {checklistItems.map((item) => <li key={item.id} className="flex flex-col gap-3 py-4 sm:flex-row sm:items-center sm:justify-between">
+            <div><p className="font-medium">{item.name}{!item.activeInPeriod && ' · Inactivo este mes'}</p><p className="text-xs text-zinc-500">{item.categoryName} · {item.currency} {item.estimated_amount.toFixed(2)} · vence el día {item.due_day}</p>{item.checklist?.is_paid && <p className="text-xs text-emerald-600">Pagado: {item.checklist.actual_amount?.toFixed(2)}</p>}</div>
             <div className="flex items-center gap-3">
               <RegistrationDialog title={`Editar ${item.name}`} description="Actualiza la plantilla del gasto fijo." trigger="Editar">
                 <ActionForm action={saveFixedExpense}>
@@ -240,12 +245,13 @@ export function MonthPanel({
                   <div className="grid gap-4 sm:grid-cols-3"><label className="text-sm">Monto estimado<input name="estimatedAmount" type="number" min="0.01" step="0.01" required defaultValue={item.estimated_amount} className={fieldClass} /></label><label className="text-sm">Moneda<select name="currency" defaultValue={item.currency} className={selectClass}><option value="PEN">PEN</option><option value="USD">USD</option></select></label><label className="text-sm">Día de vencimiento<input name="dueDay" type="number" min="1" max="31" required defaultValue={item.due_day} className={fieldClass} /></label></div>
                 </ActionForm>
               </RegistrationDialog>
-              <form action={toggleAction}><input type="hidden" name="id" value={item.id} /><input type="hidden" name="isActive" value={String(item.is_active)} /><button className="text-xs font-semibold text-zinc-500">{item.is_active ? 'Desactivar' : 'Activar'}</button></form>
-              {item.is_active && !item.checklist?.is_paid && <PaymentDialog item={item} period={period} accounts={accounts} cards={cards} transactions={transactions} />}
+              {period === currentPeriod && <form action={toggleAction}><input type="hidden" name="id" value={item.id} /><input type="hidden" name="isActive" value={String(item.is_active)} /><button className="text-xs font-semibold text-zinc-500">{item.is_active ? 'Desactivar desde este mes' : 'Activar desde este mes'}</button></form>}
+              {item.activeInPeriod && !item.checklist?.is_paid && <PaymentDialog item={item} period={period} accounts={accounts} cards={cards} transactions={transactions} />}
               {item.checklist?.is_paid && <ActionForm action={reverseFixedExpense} submitLabel="Revertir pago"><input type="hidden" name="checklistId" value={item.checklist.id} /></ActionForm>}
             </div>
           </li>)}
         </ul>}
+        {inactiveItems.length > 0 && <div className="mt-5"><h3 className="text-sm font-semibold">Gastos fijos inactivos</h3><ul className="mt-2 divide-y divide-zinc-200 dark:divide-zinc-800">{inactiveItems.map((item) => <li key={item.id} className="flex items-center justify-between gap-3 py-3 text-sm"><span>{item.name}</span><form action={toggleAction}><input type="hidden" name="id" value={item.id} /><input type="hidden" name="isActive" value="false" /><button className="text-xs font-semibold text-zinc-500">Activar desde este mes</button></form></li>)}</ul></div>}
       </section>
     </div>
   );

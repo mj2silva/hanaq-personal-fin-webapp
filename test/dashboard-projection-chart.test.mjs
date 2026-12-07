@@ -2,6 +2,19 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { buildFinancialTrajectory, buildHistoricalProjections, buildProjection, buildProjectionComparison } from '../lib/dashboard/calculations.ts';
 
+test('proyecta gastos fijos según vigencia y evita duplicarlos con presupuestos de categoría', () => {
+  const fixed = [
+    { name: 'Luz', categoryId: 'servicios', startPeriod: '2026-12', endPeriod: '2027-02', amount: 25, currency: 'USD' },
+    { name: 'Internet', categoryId: 'servicios', startPeriod: '2027-01', endPeriod: null, amount: 50, currency: 'PEN' },
+  ];
+  const budgets = [{ period: '2026-12', amount: 120, categoryId: 'servicios' }, { period: '2027-01', amount: 20, categoryId: 'servicios' }, { period: '2027-01', amount: 30, categoryId: null }];
+  const projections = buildProjection('2026-11', 5, [], budgets, [], 0, 4, fixed);
+  assert.deepEqual(projections.map((point) => point.expenses), [0, 120, 180, 50, 50]);
+  assert.equal(projections[2].expenseDetails.reduce((sum, item) => sum + item.amount, 0), 180);
+  const historical = buildHistoricalProjections('2027-03', budgets, [], [], 4, fixed);
+  assert.deepEqual(historical.map((point) => [point.period, point.projectedExpenses]), [['2026-12', 120], ['2027-01', 180], ['2027-02', 50]]);
+});
+
 test('proyecta cada presupuesto solo en su mes y conserva gastos recurrentes', () => {
   const projections = buildProjection('2026-12', 3, [
     { name: 'Servicio', expectedPeriod: '2026-12', amount: 100, currency: 'PEN', isRecurring: true, categoryType: 'EXPENSE' },

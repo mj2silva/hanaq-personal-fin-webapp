@@ -19,6 +19,17 @@ function currentPeriod() {
   return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Lima', year: 'numeric', month: '2-digit' }).format(new Date());
 }
 
+async function fetchAll<T>(fetchPage: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: unknown }>) {
+  const rows: T[] = [];
+  const size = 1000;
+  for (let from = 0; ; from += size) {
+    const { data, error } = await fetchPage(from, from + size - 1);
+    if (error) return { data: null, error };
+    rows.push(...(data ?? []));
+    if (!data || data.length < size) return { data: rows, error: null };
+  }
+}
+
 async function DashboardContent({ searchParams }: { searchParams: Promise<{ period?: string | string[] }> }) {
   await connection();
   const supabase = await createClient();
@@ -48,6 +59,7 @@ async function DashboardContent({ searchParams }: { searchParams: Promise<{ peri
     { data: rate, error: rateError },
     { data: checklists, error: checklistsError },
     { data: templates, error: templatesError },
+    { data: fixedStatuses, error: fixedStatusesError },
     { data: repaymentTransactions, error: repaymentTransactionsError },
     { data: sharedSplits, error: sharedSplitsError },
   ] = await Promise.all([
@@ -64,10 +76,11 @@ async function DashboardContent({ searchParams }: { searchParams: Promise<{ peri
     supabase.from('exchange_rates').select('usd_to_pen_rate').eq('user_id', user.id).order('rate_date', { ascending: false }).limit(1).maybeSingle(),
     supabase.from('monthly_fixed_checklist').select('*').eq('user_id', user.id).eq('period_year_month', period),
     supabase.from('fixed_expenses_template').select('*').eq('user_id', user.id),
+    fetchAll((from, to) => supabase.from('fixed_expense_status_history').select('*').eq('user_id', user.id).order('fixed_expense_id').order('period_year_month').range(from, to)),
     supabase.from('transactions').select('amount, currency, shared_split_id, transaction_date').eq('user_id', user.id).eq('type', 'SHARED_REPAYMENT'),
     supabase.from('shared_expense_splits').select('id, transaction_id').eq('user_id', user.id),
   ]);
-  if (settingsError || accountsError || cardsError || loansError || investmentsError || categoriesError || budgetsError || transactionsError || plansError || eventsError || rateError || checklistsError || templatesError || repaymentTransactionsError || sharedSplitsError) {
+  if (settingsError || accountsError || cardsError || loansError || investmentsError || categoriesError || budgetsError || transactionsError || plansError || eventsError || rateError || checklistsError || templatesError || fixedStatusesError || repaymentTransactionsError || sharedSplitsError) {
     throw new Error('No se pudo cargar el dashboard.');
   }
 
@@ -146,10 +159,20 @@ async function DashboardContent({ searchParams }: { searchParams: Promise<{ peri
     isRecurring: event.is_recurring_monthly,
     categoryType: event.category_id ? categoryById.get(event.category_id)?.type ?? null : null,
   }));
-  const projectionBudgets = (budgets ?? []).map((budget) => ({ period: budget.period_year_month, amount: budget.limit_amount_pen }));
+  const projectionBudgets = (budgets ?? []).map((budget) => ({ period: budget.period_year_month, amount: budget.limit_amount_pen, categoryId: budget.category_id }));
+  const firstPeriod = user.created_at.slice(0, 7);
+  const fixedExpenses = (templates ?? []).flatMap((template) => {
+    const changes = (fixedStatuses ?? []).filter((status) => status.fixed_expense_id === template.id);
+    return changes.flatMap((status, index) => status.is_active ? [{
+      name: template.name, categoryId: template.category_id,
+      startPeriod: status.period_year_month < firstPeriod ? firstPeriod : status.period_year_month,
+      endPeriod: changes[index + 1]?.period_year_month ?? null,
+      amount: template.estimated_amount, currency: template.currency,
+    }] : []);
+  });
   const loanPaymentPen = (loans ?? []).reduce((sum, loan) => sum + toPen(loan.monthly_installment_amount, loan.currency), 0);
-  const projections = buildProjection(current, 12, projectionEvents, projectionBudgets, installmentRows, loanPaymentPen, exchangeRate);
-  const historicalProjections = buildHistoricalProjections(current, projectionBudgets, projectionEvents, installmentRows, exchangeRate);
+  const projections = buildProjection(current, 12, projectionEvents, projectionBudgets, installmentRows, loanPaymentPen, exchangeRate, fixedExpenses);
+  const historicalProjections = buildHistoricalProjections(current, projectionBudgets, projectionEvents, installmentRows, exchangeRate, fixedExpenses);
   const financialTrajectory = buildFinancialTrajectory(current, projections, transactionRows, installmentRows, exchangeRate, netWorth, accountLiquidity, historicalProjections);
   return <DashboardPanel
     period={period}

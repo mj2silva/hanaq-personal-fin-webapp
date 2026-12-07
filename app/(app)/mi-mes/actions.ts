@@ -150,11 +150,13 @@ export async function toggleFixedExpense(
     const id = z.string().uuid().parse(value(formData, 'id'));
     const active = z.enum(['true', 'false']).transform((raw) => raw === 'true').parse(value(formData, 'isActive'));
     const { supabase, user } = await authenticatedClient();
-    const { error } = await supabase.from('fixed_expenses_template')
+    const { data, error } = await supabase.from('fixed_expenses_template')
       .update({ is_active: !active })
       .eq('id', id)
-      .eq('user_id', user.id);
-    if (error) throw new Error('No se pudo actualizar el gasto fijo.');
+      .eq('user_id', user.id)
+      .eq('is_active', active)
+      .select('id').maybeSingle();
+    if (error || !data) throw new Error('No se pudo actualizar el gasto fijo. Actualiza la página e inténtalo de nuevo.');
     revalidateMonth();
     return { success: 'Gasto fijo actualizado.', token: crypto.randomUUID() };
   } catch (error) {

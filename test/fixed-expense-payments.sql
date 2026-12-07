@@ -19,6 +19,7 @@ BEGIN
   INSERT INTO public.accounts (id, user_id, name, type, currency, initial_balance, current_balance) VALUES (a, u, 'Cuenta', 'BANK_ACCOUNT', 'PEN', 1000, 1000);
   INSERT INTO public.fixed_expenses_template (id, user_id, name, category_id, estimated_amount, currency, due_day)
     VALUES (f, u, 'Luz', c, 50, 'PEN', 1), (f2, u, 'Agua', c, 50, 'PEN', 1), (usd_fixed, u, 'Servicio USD', c, 30, 'USD', 1);
+  UPDATE public.fixed_expense_status_history SET period_year_month = '2024-01' WHERE fixed_expense_id IN (f, f2, usd_fixed);
   INSERT INTO public.credit_cards (id, user_id, name, credit_limit_currency, credit_limit_amount, closing_day, payment_due_day)
     VALUES (card, u, 'Tarjeta', 'USD', 1000, 15, 25);
 

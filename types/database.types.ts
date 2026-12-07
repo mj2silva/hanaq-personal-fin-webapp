@@ -343,6 +343,12 @@ export interface Database {
           },
         ];
       };
+      fixed_expense_status_history: {
+        Row: { fixed_expense_id: string; user_id: string; period_year_month: string; is_active: boolean };
+        Insert: { fixed_expense_id: string; user_id: string; period_year_month: string; is_active: boolean };
+        Update: { fixed_expense_id?: string; user_id?: string; period_year_month?: string; is_active?: boolean };
+        Relationships: [];
+      };
       fixed_expenses_template: {
         Row: {
           category_id: string;
