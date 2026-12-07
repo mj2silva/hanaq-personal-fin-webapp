@@ -42,7 +42,6 @@ async function DashboardContent({ searchParams }: { searchParams: Promise<{ peri
     { data: investments, error: investmentsError },
     { data: categories, error: categoriesError },
     { data: budgets, error: budgetsError },
-    { data: currentBudgets, error: currentBudgetsError },
     { data: transactions, error: transactionsError },
     { data: plans, error: plansError },
     { data: events, error: eventsError },
@@ -59,7 +58,6 @@ async function DashboardContent({ searchParams }: { searchParams: Promise<{ peri
     supabase.from('investments').select('*').eq('user_id', user.id).eq('is_active', true),
     supabase.from('categories').select('*').eq('user_id', user.id),
     supabase.from('budgets').select('*').eq('user_id', user.id),
-    supabase.from('budgets').select('limit_amount_pen').eq('user_id', user.id).eq('period_year_month', current),
     supabase.from('transactions').select('*').eq('user_id', user.id),
     supabase.from('installment_plans').select('*').eq('user_id', user.id),
     supabase.from('projected_events').select('*').eq('user_id', user.id).eq('is_active', true).order('expected_year_month'),
@@ -69,7 +67,7 @@ async function DashboardContent({ searchParams }: { searchParams: Promise<{ peri
     supabase.from('transactions').select('amount, currency, shared_split_id, transaction_date').eq('user_id', user.id).eq('type', 'SHARED_REPAYMENT'),
     supabase.from('shared_expense_splits').select('id, transaction_id').eq('user_id', user.id),
   ]);
-  if (settingsError || accountsError || cardsError || loansError || investmentsError || categoriesError || budgetsError || currentBudgetsError || transactionsError || plansError || eventsError || rateError || checklistsError || templatesError || repaymentTransactionsError || sharedSplitsError) {
+  if (settingsError || accountsError || cardsError || loansError || investmentsError || categoriesError || budgetsError || transactionsError || plansError || eventsError || rateError || checklistsError || templatesError || repaymentTransactionsError || sharedSplitsError) {
     throw new Error('No se pudo cargar el dashboard.');
   }
 
@@ -148,10 +146,10 @@ async function DashboardContent({ searchParams }: { searchParams: Promise<{ peri
     isRecurring: event.is_recurring_monthly,
     categoryType: event.category_id ? categoryById.get(event.category_id)?.type ?? null : null,
   }));
-  const projectionBudget = (currentBudgets ?? []).reduce((sum, budget) => sum + budget.limit_amount_pen, 0);
+  const projectionBudgets = (budgets ?? []).map((budget) => ({ period: budget.period_year_month, amount: budget.limit_amount_pen }));
   const loanPaymentPen = (loans ?? []).reduce((sum, loan) => sum + toPen(loan.monthly_installment_amount, loan.currency), 0);
-  const projections = buildProjection(current, 12, projectionEvents, projectionBudget, installmentRows, loanPaymentPen, exchangeRate);
-  const historicalProjections = buildHistoricalProjections(current, (budgets ?? []).map((budget) => ({ period: budget.period_year_month, amount: budget.limit_amount_pen })), projectionEvents, installmentRows, exchangeRate);
+  const projections = buildProjection(current, 12, projectionEvents, projectionBudgets, installmentRows, loanPaymentPen, exchangeRate);
+  const historicalProjections = buildHistoricalProjections(current, projectionBudgets, projectionEvents, installmentRows, exchangeRate);
   const financialTrajectory = buildFinancialTrajectory(current, projections, transactionRows, installmentRows, exchangeRate, netWorth, accountLiquidity, historicalProjections);
   return <DashboardPanel
     period={period}

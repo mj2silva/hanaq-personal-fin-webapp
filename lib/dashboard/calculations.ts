@@ -253,7 +253,7 @@ export function buildProjection(
   startPeriod: string,
   months: number,
   events: ProjectionEvent[],
-  budgetsPen: number,
+  budgets: HistoricalBudget[],
   installments: DashboardInstallment[],
   loanPaymentPen: number,
   rate: number | null
@@ -269,6 +269,7 @@ export function buildProjection(
     }
   }
   return periods.map((period) => {
+    const budgetsPen = budgets.filter((budget) => budget.period === period).reduce((sum, budget) => sum + budget.amount, 0);
     const toPen = (amount: number, currency: Currency) => convertAmount(amount, currency, 'PEN', rate);
     const eventTotals = events
       .filter((event) => event.isRecurring ? event.expectedPeriod <= period : event.expectedPeriod === period)

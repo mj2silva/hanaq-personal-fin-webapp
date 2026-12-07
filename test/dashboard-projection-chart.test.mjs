@@ -1,6 +1,21 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildFinancialTrajectory, buildHistoricalProjections, buildProjectionComparison } from '../lib/dashboard/calculations.ts';
+import { buildFinancialTrajectory, buildHistoricalProjections, buildProjection, buildProjectionComparison } from '../lib/dashboard/calculations.ts';
+
+test('proyecta cada presupuesto solo en su mes y conserva gastos recurrentes', () => {
+  const projections = buildProjection('2026-12', 3, [
+    { name: 'Servicio', expectedPeriod: '2026-12', amount: 100, currency: 'PEN', isRecurring: true, categoryType: 'EXPENSE' },
+  ], [
+    { period: '2026-12', amount: 8500 },
+    { period: '2026-12', amount: 200 },
+    { period: '2027-02', amount: 300 },
+    { period: '2026-11', amount: 9000 },
+  ], [], 0, 4);
+  assert.deepEqual(projections.map((point) => point.expenses), [8800, 100, 400]);
+  assert.deepEqual(projections.map((point) => point.net), [-8800, -100, -400]);
+  assert.equal(projections[0].expenseDetails.find((detail) => detail.label === 'Presupuestos del mes').amount, 8700);
+  assert.equal(projections[1].expenseDetails.some((detail) => detail.label === 'Presupuestos del mes'), false);
+});
 
 test('buildProjectionComparison combines recent actuals with current projections', () => {
   const comparison = buildProjectionComparison(
