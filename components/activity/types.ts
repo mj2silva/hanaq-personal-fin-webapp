@@ -38,6 +38,7 @@ export interface OperationReferenceData {
   loans: Loan[];
   investments: Investment[];
   categories: Category[];
+  budgets?: Tables<'budgets'>[];
   refundable: RefundableExpense[];
   exchangeRate: number | null;
   today: string;

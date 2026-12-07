@@ -4,7 +4,7 @@ import { redirect } from 'next/navigation';
 import { Suspense } from 'react';
 import { createClient } from '@/lib/supabase/server';
 import { MonthPanel, type MonthItem } from '@/components/month/month-panel';
-import { calculateBudgetUsage, type BudgetUsageInput, type FixedExpenseUsageInput, type InstallmentUsageInput, type SharedRepaymentInput } from '@/lib/month/calculations';
+import { calculateBudgetUsage, calculateIndependentBudgetUsage, independentBudgetIds, selectedBudgetPeriod, type BudgetUsageInput, type FixedExpenseUsageInput, type InstallmentUsageInput, type SharedRepaymentInput } from '@/lib/month/calculations';
 
 export const metadata: Metadata = {
   title: 'Mi Mes | Finanzas Personales',
@@ -15,12 +15,13 @@ function currentPeriod() {
   return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Lima', year: 'numeric', month: '2-digit' }).format(new Date());
 }
 
-async function MiMesContent() {
+async function MiMesContent({ searchParams }: { searchParams: Promise<{ period?: string | string[] }> }) {
   await connection();
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) redirect('/login');
-  const period = currentPeriod();
+  const current = currentPeriod();
+  const period = selectedBudgetPeriod((await searchParams).period, current);
   const [
     { data: categories, error: categoriesError },
     { data: budgets, error: budgetsError },
@@ -35,9 +36,9 @@ async function MiMesContent() {
     { data: rate, error: rateError },
   ] = await Promise.all([
     supabase.from('categories').select('*').eq('user_id', user.id).order('name'),
-    supabase.from('budgets').select('*').eq('user_id', user.id).eq('period_year_month', period),
+    supabase.from('budgets').select('*').eq('user_id', user.id),
     supabase.from('fixed_expenses_template').select('*').eq('user_id', user.id).order('due_day').order('name'),
-    supabase.from('monthly_fixed_checklist').select('*').eq('user_id', user.id).eq('period_year_month', period),
+    supabase.from('monthly_fixed_checklist').select('*').eq('user_id', user.id).eq('period_year_month', current),
     supabase.from('accounts').select('*').eq('user_id', user.id).eq('is_active', true).order('name'),
     supabase.from('credit_cards').select('*').eq('user_id', user.id).eq('is_active', true).order('name'),
     supabase.from('transactions').select('*').eq('user_id', user.id),
@@ -102,7 +103,7 @@ async function MiMesContent() {
           categoryId: template.category_id,
           amount: transaction?.amount ?? actualAmount,
           currency: transaction?.currency ?? template.currency,
-          period,
+          period: current,
         }];
       });
   const usageByCategory = new Map((categories ?? []).map((category) => [
@@ -122,10 +123,31 @@ async function MiMesContent() {
       fixedExpenseUsage
     ),
   ]));
-  const budgetsWithUsage = (budgets ?? []).map((budget) => ({ ...budget, usage: usageByCategory.get(budget.category_id) ?? 0 }));
-  return <MonthPanel period={period} categories={categories ?? []} budgets={budgetsWithUsage} items={items} accounts={accounts ?? []} cards={cards ?? []} />;
+  const budgetsWithUsage = (budgets ?? []).filter((budget) => budget.period_year_month === period).map((budget) => ({
+    ...budget,
+    usage: budget.category_id ? usageByCategory.get(budget.category_id) ?? 0 : calculateIndependentBudgetUsage(
+      independentBudgetIds(budget, budgets ?? []), period,
+      (transactions ?? []).map((transaction) => ({
+        ...transaction,
+        budgetId: transaction.type === 'REFUND' && transaction.parent_transaction_id
+          ? transactionById.get(transaction.parent_transaction_id)?.budget_id ?? null : transaction.budget_id,
+        transactionDate: transaction.transaction_date,
+        isInstallment: transaction.is_installment,
+      })),
+      (plans ?? []).flatMap((plan) => {
+        const transaction = transactionById.get(plan.transaction_id);
+        return transaction ? [{ budgetId: transaction.budget_id, startPeriod: plan.start_period_year_month, totalInstallments: plan.total_installments, monthlyTotal: plan.monthly_principal_amount + plan.monthly_interest_amount, currency: transaction.currency }] : [];
+      }),
+      (repaymentTransactions ?? []).map((repayment) => ({
+        ...repayment, transactionDate: repayment.transaction_date,
+        budgetId: transactionById.get((sharedSplits ?? []).find((split) => split.id === repayment.shared_split_id)?.transaction_id ?? '')?.budget_id ?? null,
+      })),
+      rate?.usd_to_pen_rate ?? null
+    ),
+  }));
+  return <MonthPanel period={period} currentPeriod={current} categories={categories ?? []} budgets={budgetsWithUsage} items={items} accounts={accounts ?? []} cards={cards ?? []} />;
 }
 
-export default function MiMesPage() {
-  return <Suspense fallback={<div className="rounded-2xl border border-zinc-200/80 bg-white p-6 text-sm text-zinc-500 dark:border-zinc-800 dark:bg-zinc-900">Cargando Mi Mes...</div>}><MiMesContent /></Suspense>;
+export default function MiMesPage({ searchParams }: { searchParams: Promise<{ period?: string | string[] }> }) {
+  return <Suspense fallback={<div className="rounded-2xl border border-zinc-200/80 bg-white p-6 text-sm text-zinc-500 dark:border-zinc-800 dark:bg-zinc-900">Cargando Mi Mes...</div>}><MiMesContent searchParams={searchParams} /></Suspense>;
 }

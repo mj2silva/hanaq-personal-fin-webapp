@@ -53,3 +53,20 @@ test('history requires conversion rate only for relevant USD amounts and validat
   assert.equal(calculateHistoryMonth('2024-01', { ...input, rate: 3.5 }).categories[0].usage, 35);
   assert.throws(() => calculateHistoryYear('2024-13', input), /periodo/);
 });
+
+test('history separates independent budgets from uncategorized expenses and aggregates copied budgets', () => {
+  const input = {
+    transactions: [
+      transaction('gift', 'EXPENSE', 100, null, '2026-01-03', { budgetId: 'b1' }),
+      transaction('refund', 'REFUND', 20, null, '2026-01-04', { parentTransactionId: 'gift' }),
+      transaction('other', 'EXPENSE', 30, null, '2026-01-05'),
+      transaction('gift2', 'EXPENSE', 40, null, '2026-02-01', { budgetId: 'b2' }),
+    ],
+    installments: [], fixedExpenses: [], repayments: [], rate: null,
+    budgets: [{ id: 'b1', name: 'Navidad', categoryId: null, period: '2026-01', amountPen: 200 }, { id: 'b2', name: 'Navidad', categoryId: null, period: '2026-02', amountPen: 100 }],
+  };
+  const month = calculateHistoryMonth('2026-01', input);
+  assert.deepEqual(month.categories.find((row) => row.budgetName === 'Navidad'), { categoryId: null, budgetName: 'Navidad', budget: 200, usage: 80 });
+  assert.deepEqual(month.categories.find ( (row) => row.categoryId === null && !row.budgetName), { categoryId: null, budget: 0, usage: 30 });
+  assert.deepEqual(calculateHistoryYear('2026-02', input).categories.find((row) => row.budgetName === 'Navidad'), { categoryId: null, budgetName: 'Navidad', budget: 300, usage: 120 });
+});

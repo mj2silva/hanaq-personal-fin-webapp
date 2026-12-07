@@ -34,6 +34,7 @@ async function ActividadContent() {
     { data: loans, error: loansError },
     { data: investments, error: investmentsError },
     { data: categories, error: categoriesError },
+    { data: budgets, error: budgetsError },
     { data: rate },
     { data: transactions, error: transactionsError },
     { data: splits, error: splitsError },
@@ -44,12 +45,13 @@ async function ActividadContent() {
     supabase.from('loans').select('*').eq('user_id', user.id).order('lender_name'),
     supabase.from('investments').select('*').eq('user_id', user.id).order('name'),
     supabase.from('categories').select('*').eq('user_id', user.id).order('name'),
+    supabase.from('budgets').select('*').eq('user_id', user.id).is('category_id', null).order('name'),
     supabase.from('exchange_rates').select('usd_to_pen_rate').eq('user_id', user.id).order('rate_date', { ascending: false }).limit(1).maybeSingle(),
     supabase.from('transactions').select('*').eq('user_id', user.id).order('transaction_date', { ascending: false }).order('created_at', { ascending: false }).limit(HISTORY_LIMIT),
     supabase.from('shared_expense_splits').select('*').eq('user_id', user.id).order('created_at', { ascending: false }),
     supabase.from('installment_plans').select('transaction_id, total_installments, monthly_principal_amount, monthly_interest_amount').eq('user_id', user.id),
   ]);
-  if (accountsError || cardsError || loansError || investmentsError || categoriesError || transactionsError || splitsError || plansError) {
+  if (accountsError || cardsError || loansError || investmentsError || categoriesError || budgetsError || transactionsError || splitsError || plansError) {
     throw new Error('No se pudo cargar la actividad.');
   }
 
@@ -126,6 +128,7 @@ async function ActividadContent() {
         loans: allLoans.filter((loan) => loan.is_active && loan.remaining_installments > 0),
         investments: allInvestments.filter((investment) => investment.is_active),
         categories: allCategories,
+        budgets: budgets ?? [],
         refundable,
         exchangeRate: rate?.usd_to_pen_rate ?? null,
         today,

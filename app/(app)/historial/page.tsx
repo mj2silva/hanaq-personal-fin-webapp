@@ -23,13 +23,15 @@ async function fetchAll<T>(fetchPage: (from: number, to: number) => PromiseLike<
   }
 }
 
-async function HistoryContent({ searchParams }: { searchParams: Promise<{ mes?: string | string[] }> }) {
+async function HistoryContent({ searchParams }: { searchParams: Promise<{ mes?: string | string[]; vista?: string | string[] }> }) {
   await connection();
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) redirect('/login');
   const current = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Lima', year: 'numeric', month: '2-digit' }).format(new Date());
-  const period = resolveHistoryPeriod((await searchParams).mes, current);
+  const params = await searchParams;
+  const period = resolveHistoryPeriod(params.mes, current);
+  const view = params.vista === 'categoria' || params.vista === 'presupuesto' ? params.vista : 'unificado';
   const through = historyYearEnd(period, current);
   const [categoriesResult, budgetsResult, templatesResult, checklistResult, transactionsResult, plansResult, splitsResult, rateResult] = await Promise.all([
     fetchAll((from, to) => supabase.from('categories').select('*').eq('user_id', user.id).order('id').range(from, to)),
@@ -49,19 +51,19 @@ async function HistoryContent({ searchParams }: { searchParams: Promise<{ mes?: 
   const transactionById = new Map(transactions.map((transaction) => [transaction.id, transaction]));
   const splitById = new Map((splitsResult.data ?? []).map((split) => [split.id, split.transaction_id]));
   const input: HistoryInput = {
-    transactions: transactions.map((transaction) => ({ id: transaction.id, type: transaction.type, amount: transaction.amount, currency: transaction.currency, categoryId: transaction.category_id, transactionDate: transaction.transaction_date, isInstallment: transaction.is_installment, parentTransactionId: transaction.parent_transaction_id, sharedSplitId: transaction.shared_split_id })),
+    transactions: transactions.map((transaction) => ({ id: transaction.id, type: transaction.type, amount: transaction.amount, currency: transaction.currency, categoryId: transaction.category_id, budgetId: transaction.budget_id, transactionDate: transaction.transaction_date, isInstallment: transaction.is_installment, parentTransactionId: transaction.parent_transaction_id, sharedSplitId: transaction.shared_split_id })),
     installments: (plansResult.data ?? []).flatMap((plan) => {
       const transaction = transactionById.get(plan.transaction_id);
-      return transaction ? [{ transactionId: plan.transaction_id, categoryId: transaction.category_id, startPeriod: plan.start_period_year_month, totalInstallments: plan.total_installments, monthlyTotal: plan.monthly_principal_amount + plan.monthly_interest_amount, currency: transaction.currency }] : [];
+      return transaction ? [{ transactionId: plan.transaction_id, categoryId: transaction.category_id, budgetId: transaction.budget_id, startPeriod: plan.start_period_year_month, totalInstallments: plan.total_installments, monthlyTotal: plan.monthly_principal_amount + plan.monthly_interest_amount, currency: transaction.currency }] : [];
     }),
-    repayments: transactions.filter((transaction) => transaction.type === 'SHARED_REPAYMENT').map((transaction) => ({ amount: transaction.amount, currency: transaction.currency, splitId: transaction.shared_split_id, transactionDate: transaction.transaction_date, categoryId: transaction.shared_split_id ? transactionById.get(splitById.get(transaction.shared_split_id) ?? '')?.category_id ?? null : null })),
+    repayments: transactions.filter((transaction) => transaction.type === 'SHARED_REPAYMENT').map((transaction) => ({ amount: transaction.amount, currency: transaction.currency, splitId: transaction.shared_split_id, transactionDate: transaction.transaction_date, budgetId: transaction.shared_split_id ? transactionById.get(splitById.get(transaction.shared_split_id) ?? '')?.budget_id ?? null : null, categoryId: transaction.shared_split_id ? transactionById.get(splitById.get(transaction.shared_split_id) ?? '')?.category_id ?? null : null })),
     fixedExpenses: (checklistResult.data ?? []).filter((entry) => entry.is_paid && entry.actual_amount !== null).flatMap((entry) => {
       const template = templates.find((item) => item.id === entry.fixed_expense_id);
       if (!template || entry.actual_amount === null) return [];
       const transaction = entry.transaction_id ? transactionById.get(entry.transaction_id) : undefined;
       return [{ transactionId: entry.transaction_id, categoryId: template.category_id, amount: transaction?.amount ?? entry.actual_amount, currency: transaction?.currency ?? template.currency, period: entry.period_year_month }];
     }),
-    budgets: (budgetsResult.data ?? []).map((budget) => ({ categoryId: budget.category_id, period: budget.period_year_month, amountPen: budget.limit_amount_pen })),
+    budgets: (budgetsResult.data ?? []).map((budget) => ({ id: budget.id, name: budget.name, categoryId: budget.category_id, period: budget.period_year_month, amountPen: budget.limit_amount_pen })),
     rate: rateResult.data?.usd_to_pen_rate ?? null,
   };
   let month = null;
@@ -74,9 +76,9 @@ async function HistoryContent({ searchParams }: { searchParams: Promise<{ mes?: 
     if (!(caught instanceof Error) || !caught.message.includes('tipo de cambio')) throw caught;
     error = 'Falta un tipo de cambio válido para calcular los importes en USD. Regístralo en Configuración.';
   }
-  return <HistoryPanel period={period} current={current} through={through} month={month} year={year} categories={categoriesResult.data ?? []} error={error} />;
+  return <HistoryPanel period={period} current={current} through={through} month={month} year={year} categories={categoriesResult.data ?? []} error={error} view={view} />;
 }
 
-export default function HistoryPage({ searchParams }: { searchParams: Promise<{ mes?: string | string[] }> }) {
+export default function HistoryPage({ searchParams }: { searchParams: Promise<{ mes?: string | string[]; vista?: string | string[] }> }) {
   return <Suspense fallback={<div className="rounded-2xl border border-zinc-200 bg-white p-6 text-sm text-zinc-500 dark:border-zinc-800 dark:bg-zinc-900">Cargando historial...</div>}><HistoryContent searchParams={searchParams} /></Suspense>;
 }

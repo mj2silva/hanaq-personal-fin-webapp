@@ -52,6 +52,7 @@ const operationSchema = z.discriminatedUnion('type', [
     creditCardId: optionalUuid,
     currency: currencySchema.optional(),
     categoryId: optionalUuid,
+    budgetId: optionalUuid,
     installments: z.coerce.number().int().min(1).max(60).optional(),
     installmentMode: z.enum(['ZERO', 'DEFAULT', 'CUSTOM']).optional(),
     customTea: z.coerce.number().min(0).max(1000).finite().optional(),
@@ -147,6 +148,7 @@ function rpcFailure(error: RpcError, fallback: string): Error {
 
 function revalidateActivity() {
   revalidatePath('/actividad');
+  revalidatePath('/mi-mes');
   revalidatePath('/cuentas');
   revalidatePath('/dashboard');
 }
@@ -166,6 +168,7 @@ export async function createOperation(
       destinationAccountId: text(formData, 'destinationAccountId'),
       creditCardId: text(formData, 'creditCardId'),
       categoryId: text(formData, 'categoryId'),
+      budgetId: text(formData, 'budgetId'),
       exchangeRate: text(formData, 'exchangeRate'),
       loanId: text(formData, 'loanId'),
       loanInterest: text(formData, 'loanInterest'),
@@ -192,6 +195,7 @@ export async function createOperation(
         args = { ...common, p_currency: 'PEN', p_account_id: input.accountId, p_category_id: input.categoryId ?? null };
         break;
       case 'EXPENSE': {
+        if (input.categoryId && input.budgetId) throw new Error('Selecciona una categoría o un presupuesto, no ambos.');
         if (!input.accountId === !input.creditCardId) {
           throw new Error('Selecciona una cuenta o una tarjeta para registrar el gasto.');
         }
@@ -259,7 +263,9 @@ export async function createOperation(
         break;
     }
 
-    const { error } = await supabase.rpc('create_transaction', args);
+    const { error } = input.type === 'EXPENSE' && input.budgetId
+      ? await supabase.rpc('create_budgeted_transaction', { p_args: args, p_budget_id: input.budgetId })
+      : await supabase.rpc('create_transaction', args);
     if (error) throw rpcFailure(error, 'No se pudo registrar la operación.');
     revalidateActivity();
     return { success: 'Operación registrada correctamente.', token: crypto.randomUUID() };

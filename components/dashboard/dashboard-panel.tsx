@@ -141,6 +141,8 @@ function CashToggle({ includeCash }: { includeCash: boolean }) {
 
 export function DashboardPanel({
   period,
+  currentPeriod,
+  periods,
   totals,
   netWorth,
   liquidity,
@@ -153,6 +155,8 @@ export function DashboardPanel({
   operationData,
 }: {
   period: string;
+  currentPeriod: string;
+  periods: string[];
   totals: { income: number; expenses: number; net: number };
   netWorth: number;
   liquidity: number;
@@ -166,7 +170,7 @@ export function DashboardPanel({
 }) {
   const [view, setView] = useState<'overview' | 'projections'>('overview');
   const realKpis: { label: string; value: string; detail: string; icon: LucideIcon; color: string }[] = [
-    { label: 'Patrimonio total', value: money(netWorth), detail: 'Consolidado en PEN', icon: PiggyBank, color: 'text-zinc-700 dark:text-zinc-300' },
+    { label: 'Patrimonio total', value: period === currentPeriod ? money(netWorth) : 'No disponible', detail: period === currentPeriod ? 'Consolidado en PEN' : 'Sin saldo histórico registrado', icon: PiggyBank, color: 'text-zinc-700 dark:text-zinc-300' },
     { label: 'Ingresos del mes', value: money(totals.income), detail: 'Ingresos registrados', icon: ArrowUpRight, color: 'text-emerald-600' },
     { label: 'Gastos del mes', value: money(totals.expenses), detail: 'Directos y cuotas activas', icon: ArrowDownRight, color: 'text-rose-600' },
     { label: 'Balance neto', value: money(totals.net), detail: 'Ahorro / déficit mensual', icon: TrendingUp, color: totals.net >= 0 ? 'text-emerald-600' : 'text-rose-600' },
@@ -312,7 +316,7 @@ export function DashboardPanel({
       {view === 'overview' ? <NewOperationDialog data={operationData} /> : <RegistrationDialog title="Añadir evento proyectado" description="Registra ingresos o egresos futuros para el simulador." trigger="Añadir evento">
         <ActionForm action={saveProjectedEvent}>
           <label className="block text-sm">Nombre<input name="name" required maxLength={100} placeholder="Sueldo, gratificación..." className={fieldClass} /></label>
-          <div className="grid gap-4 sm:grid-cols-2"><label className="text-sm">Periodo<input name="expectedYearMonth" type="month" required defaultValue={period} className={fieldClass} /></label><label className="text-sm">Monto<input name="amount" type="number" min="0.01" step="0.01" required placeholder="0.00" className={fieldClass} /></label></div>
+          <div className="grid gap-4 sm:grid-cols-2"><label className="text-sm">Periodo<input name="expectedYearMonth" type="month" required defaultValue={currentPeriod} className={fieldClass} /></label><label className="text-sm">Monto<input name="amount" type="number" min="0.01" step="0.01" required placeholder="0.00" className={fieldClass} /></label></div>
           <div className="grid gap-4 sm:grid-cols-2"><label className="text-sm">Moneda<select name="currency" className={selectClass}><option value="PEN">PEN</option><option value="USD">USD</option></select></label><label className="text-sm">Categoría<select name="categoryId" className={selectClass}><option value="">Ingreso / sin categoría</option>{categories.filter((category) => category.is_active).map((category) => <option key={category.id} value={category.id}>{category.name} ({category.type === 'INCOME' ? 'Ingreso' : 'Gasto'})</option>)}</select></label></div>
           <label className="flex items-center gap-2 text-sm"><input type="hidden" name="isRecurringMonthly" value="false" /><input type="checkbox" name="isRecurringMonthly" value="true" /> Repetir mensualmente</label>
         </ActionForm>
@@ -322,6 +326,11 @@ export function DashboardPanel({
       <button type="button" onClick={() => setView('overview')} className={`border-b-2 px-1 pb-3 text-sm font-semibold ${view === 'overview' ? 'border-zinc-900 text-zinc-900 dark:border-zinc-100 dark:text-zinc-100' : 'border-transparent text-zinc-500'}`}>Resumen real</button>
       <button type="button" onClick={() => setView('projections')} className={`border-b-2 px-1 pb-3 text-sm font-semibold ${view === 'projections' ? 'border-zinc-900 text-zinc-900 dark:border-zinc-100 dark:text-zinc-100' : 'border-transparent text-zinc-500'}`}>Proyecciones</button>
     </div>
+
+    {view === 'overview' && <form action="/dashboard" className="flex flex-wrap items-end gap-3">
+      <label className="text-sm">Mes del resumen<select name="period" value={period} onChange={(event) => event.currentTarget.form?.requestSubmit()} className={selectClass}>{periods.map((item) => <option key={item} value={item}>{item}</option>)}</select></label>
+      <button type="submit" className={primaryButtonClass}>Consultar</button>
+    </form>}
 
     <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
       {(view === 'overview' ? realKpis : projectedKpis).map(({ label, value, detail, icon: Icon, color }) => {
@@ -338,7 +347,7 @@ export function DashboardPanel({
       })}
     </div>
 
-    {view === 'overview' && <section className="rounded-2xl border border-zinc-200/80 bg-white p-6 shadow-xs dark:border-zinc-800 dark:bg-zinc-900">
+    {view === 'overview' && period === currentPeriod && <section className="rounded-2xl border border-zinc-200/80 bg-white p-6 shadow-xs dark:border-zinc-800 dark:bg-zinc-900">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between"><div><h2 className="flex items-center gap-2 text-lg font-semibold"><PiggyBank className="h-5 w-5" /> Liquidez disponible</h2><p className="text-sm text-zinc-500">Saldo disponible de cuentas convertido a PEN.</p></div><CashToggle includeCash={includeCash} /></div><p className="mt-4 text-2xl font-bold">{money(liquidity)}</p>
     </section>}
 
@@ -352,13 +361,13 @@ export function DashboardPanel({
             <div className={`rounded-xl p-3 ${budgetDifference >= 0 ? 'bg-emerald-50 dark:bg-emerald-950/30' : 'bg-red-50 dark:bg-red-950/30'}`}><p className="text-xs text-zinc-500">{budgetDifference >= 0 ? 'Disponible' : 'Excedido'}</p><p className={`mt-1 text-lg font-semibold ${budgetDifference >= 0 ? 'text-emerald-700 dark:text-emerald-400' : 'text-red-700 dark:text-red-400'}`}>{money(Math.abs(budgetDifference))}</p></div>
           </div>
           <div className="mt-4 h-3 overflow-hidden rounded-full bg-zinc-100 dark:bg-zinc-800"><div className={`h-full rounded-full ${budgetPercentage > 100 ? 'bg-red-500' : budgetPercentage >= 80 ? 'bg-amber-500' : 'bg-emerald-500'}`} style={{ width: `${Math.min(100, budgetPercentage)}%` }} /></div>
-          <ul className="mt-5 space-y-4">{budgets.map((budget) => { const percentage = budget.limit_amount_pen > 0 ? Math.round((budget.usage / budget.limit_amount_pen) * 100) : 0; const category = categories.find((item) => item.id === budget.category_id); return <li key={budget.id}><div className="flex justify-between gap-3 text-sm"><span>{category?.name ?? 'Categoría'}</span><span className={percentage > 100 ? 'font-semibold text-red-600' : 'text-zinc-500'}>{money(budget.usage)} / {money(budget.limit_amount_pen)}</span></div><div className="mt-2 h-2 overflow-hidden rounded-full bg-zinc-100 dark:bg-zinc-800"><div className={`h-full rounded-full ${percentage > 100 ? 'bg-red-500' : percentage >= 80 ? 'bg-amber-500' : 'bg-emerald-500'}`} style={{ width: `${Math.min(100, percentage)}%` }} /></div></li>; })}</ul>
+          <ul className="mt-5 space-y-4">{budgets.map((budget) => { const percentage = budget.limit_amount_pen > 0 ? Math.round((budget.usage / budget.limit_amount_pen) * 100) : 0; const category = categories.find((item) => item.id === budget.category_id); return <li key={budget.id}><div className="flex justify-between gap-3 text-sm"><span>{budget.category_id ? category?.name ?? 'Categoría' : budget.name ?? 'Presupuesto'}</span><span className={percentage > 100 ? 'font-semibold text-red-600' : 'text-zinc-500'}>{money(budget.usage)} / {money(budget.limit_amount_pen)}</span></div><div className="mt-2 h-2 overflow-hidden rounded-full bg-zinc-100 dark:bg-zinc-800"><div className={`h-full rounded-full ${percentage > 100 ? 'bg-red-500' : percentage >= 80 ? 'bg-amber-500' : 'bg-emerald-500'}`} style={{ width: `${Math.min(100, percentage)}%` }} /></div></li>; })}</ul>
         </>}
       </section>
 
     </div>}
     {view === 'projections' && <div className="space-y-6">
-      <FinancialChart data={financialTrajectory} currentPeriod={period} />
+      <FinancialChart data={financialTrajectory} currentPeriod={currentPeriod} />
       <section className="rounded-2xl border border-zinc-200/80 bg-white p-6 shadow-xs dark:border-zinc-800 dark:bg-zinc-900">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
           <div><h2 className="flex items-center gap-2 text-lg font-semibold"><TrendingUp className="h-5 w-5" /> Proyección de flujo</h2><p className="text-sm text-zinc-500">Selecciona el rango mensual que deseas simular y descargar.</p></div>

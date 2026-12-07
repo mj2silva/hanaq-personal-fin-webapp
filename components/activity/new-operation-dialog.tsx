@@ -100,6 +100,7 @@ function OperationForm({
   const [shared, setShared] = useState(false);
   const [splits, setSplits] = useState<SplitRow[]>([{ id: 1, name: '', amount: '' }]);
   const [loanInterest, setLoanInterest] = useState('');
+  const [assignment, setAssignment] = useState('');
 
   const account = data.accounts.find((item) => item.id === accountId);
   const destination = data.accounts.find((item) => item.id === destinationId);
@@ -180,6 +181,7 @@ function OperationForm({
     setRate('');
     setInstallments('');
     setShared(false);
+    setAssignment('');
   }
 
   const accountOptions = data.accounts.map((item) => (
@@ -230,7 +232,7 @@ function OperationForm({
       <div className="mt-5 grid gap-4 sm:grid-cols-2">
         <label className="text-sm">
           Fecha
-          <input name="date" type="date" required value={date} onChange={(event) => setDate(event.target.value)} className={fieldClass} />
+          <input name="date" type="date" required value={date} onChange={(event) => { if (event.target.value.slice(0, 7) !== date.slice(0, 7)) setAssignment(''); setDate(event.target.value); }} className={fieldClass} />
         </label>
         <label className="text-sm">
           Monto{amountCurrency ? ` (${amountCurrency})` : ''}
@@ -486,7 +488,7 @@ function OperationForm({
           </div>
         )}
 
-        {(type === 'INCOME' || type === 'EXPENSE') && (
+        {type === 'INCOME' && (
           <label className="text-sm">
             {type === 'INCOME' ? 'Origen del ingreso' : 'Categoría'} (opcional)
             <select name="categoryId" defaultValue="" className={selectClass}>
@@ -495,6 +497,19 @@ function OperationForm({
                 <option key={category.id} value={category.id}>{category.name}</option>
               ))}
             </select>
+          </label>
+        )}
+
+        {type === 'EXPENSE' && (
+          <label className="text-sm">
+            Categoría o presupuesto (opcional)
+            <select value={assignment} onChange={(event) => setAssignment(event.target.value)} className={selectClass}>
+              <option value="">Sin asignar</option>
+              <optgroup label="Categorías">{categories.map((category) => <option key={category.id} value={`category:${category.id}`}>{category.name}</option>)}</optgroup>
+              <optgroup label="Presupuestos">{(data.budgets ?? []).filter((budget) => budget.period_year_month === date.slice(0, 7)).map((budget) => <option key={budget.id} value={`budget:${budget.id}`}>{budget.name}</option>)}</optgroup>
+            </select>
+            {assignment.startsWith('category:') && <input type="hidden" name="categoryId" value={assignment.slice(9)} />}
+            {assignment.startsWith('budget:') && (data.budgets ?? []).some((budget) => budget.id === assignment.slice(7) && budget.period_year_month === date.slice(0, 7)) && <input type="hidden" name="budgetId" value={assignment.slice(7)} />}
           </label>
         )}
 

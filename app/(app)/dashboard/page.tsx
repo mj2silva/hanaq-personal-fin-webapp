@@ -7,6 +7,8 @@ import { calculateBudgetUsage, type BudgetUsageInput, type FixedExpenseUsageInpu
 import { buildProjection, buildFinancialTrajectory, calculateMonthTotals, type DashboardInstallment, type DashboardTransaction, type ProjectionEvent } from '@/lib/dashboard/calculations';
 import { convertAmount } from '@/lib/activity/calculations';
 import { DashboardPanel } from '@/components/dashboard/dashboard-panel';
+import { dashboardPeriods, resolveDashboardPeriod } from '@/lib/dashboard/period';
+import { dashboardIndependentBudgetUsage } from '@/lib/dashboard/budget';
 
 export const metadata: Metadata = {
   title: 'Inicio | Finanzas Personales',
@@ -17,12 +19,21 @@ function currentPeriod() {
   return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Lima', year: 'numeric', month: '2-digit' }).format(new Date());
 }
 
-async function DashboardContent() {
+async function DashboardContent({ searchParams }: { searchParams: Promise<{ period?: string | string[] }> }) {
   await connection();
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) redirect('/login');
-  const period = currentPeriod();
+  const current = currentPeriod();
+  const [firstTransaction, firstBudget, firstChecklist, firstPlan] = await Promise.all([
+    supabase.from('transactions').select('transaction_date').eq('user_id', user.id).order('transaction_date').limit(1).maybeSingle(),
+    supabase.from('budgets').select('period_year_month').eq('user_id', user.id).order('period_year_month').limit(1).maybeSingle(),
+    supabase.from('monthly_fixed_checklist').select('period_year_month').eq('user_id', user.id).order('period_year_month').limit(1).maybeSingle(),
+    supabase.from('installment_plans').select('start_period_year_month').eq('user_id', user.id).order('start_period_year_month').limit(1).maybeSingle(),
+  ]);
+  if (firstTransaction.error || firstBudget.error || firstChecklist.error || firstPlan.error) throw new Error('No se pudo cargar el dashboard.');
+  const periods = dashboardPeriods(current, [user.created_at, firstTransaction.data?.transaction_date, firstBudget.data?.period_year_month, firstChecklist.data?.period_year_month, firstPlan.data?.start_period_year_month]);
+  const period = resolveDashboardPeriod((await searchParams).period, periods);
   const [
     { data: settings, error: settingsError },
     { data: accounts, error: accountsError },
@@ -31,6 +42,7 @@ async function DashboardContent() {
     { data: investments, error: investmentsError },
     { data: categories, error: categoriesError },
     { data: budgets, error: budgetsError },
+    { data: currentBudgets, error: currentBudgetsError },
     { data: transactions, error: transactionsError },
     { data: plans, error: plansError },
     { data: events, error: eventsError },
@@ -46,7 +58,8 @@ async function DashboardContent() {
     supabase.from('loans').select('*').eq('user_id', user.id).eq('is_active', true),
     supabase.from('investments').select('*').eq('user_id', user.id).eq('is_active', true),
     supabase.from('categories').select('*').eq('user_id', user.id),
-    supabase.from('budgets').select('*').eq('user_id', user.id).eq('period_year_month', period),
+    supabase.from('budgets').select('*').eq('user_id', user.id),
+    supabase.from('budgets').select('limit_amount_pen').eq('user_id', user.id).eq('period_year_month', current),
     supabase.from('transactions').select('*').eq('user_id', user.id),
     supabase.from('installment_plans').select('*').eq('user_id', user.id),
     supabase.from('projected_events').select('*').eq('user_id', user.id).eq('is_active', true).order('expected_year_month'),
@@ -56,7 +69,7 @@ async function DashboardContent() {
     supabase.from('transactions').select('amount, currency, shared_split_id, transaction_date').eq('user_id', user.id).eq('type', 'SHARED_REPAYMENT'),
     supabase.from('shared_expense_splits').select('id, transaction_id').eq('user_id', user.id),
   ]);
-  if (settingsError || accountsError || cardsError || loansError || investmentsError || categoriesError || budgetsError || transactionsError || plansError || eventsError || rateError || checklistsError || templatesError || repaymentTransactionsError || sharedSplitsError) {
+  if (settingsError || accountsError || cardsError || loansError || investmentsError || categoriesError || budgetsError || currentBudgetsError || transactionsError || plansError || eventsError || rateError || checklistsError || templatesError || repaymentTransactionsError || sharedSplitsError) {
     throw new Error('No se pudo cargar el dashboard.');
   }
 
@@ -111,9 +124,9 @@ async function DashboardContent() {
     transactionDate: transaction.transaction_date,
     categoryId: transaction.shared_split_id ? transactionCategoryById.get((sharedSplits ?? []).find((split) => split.id === transaction.shared_split_id)?.transaction_id ?? '') ?? null : null,
   }));
-  const budgetsWithUsage = (budgets ?? []).map((budget) => ({
+  const budgetsWithUsage = (budgets ?? []).filter((budget) => budget.period_year_month === period).map((budget) => ({
     ...budget,
-    usage: calculateBudgetUsage(
+    usage: budget.category_id ? calculateBudgetUsage(
       budget.category_id,
       period,
       transactionRowsForBudget,
@@ -124,7 +137,7 @@ async function DashboardContent() {
       sharedRepayments,
       exchangeRate,
       fixedExpenseUsage
-    ),
+    ) : dashboardIndependentBudgetUsage(budget, budgets ?? [], transactions ?? [], plans ?? [], repaymentTransactions ?? [], sharedSplits ?? [], exchangeRate),
   }));
   const projectionEvents: ProjectionEvent[] = (events ?? []).map((event) => ({
     name: event.name,
@@ -134,12 +147,14 @@ async function DashboardContent() {
     isRecurring: event.is_recurring_monthly,
     categoryType: event.category_id ? categoryById.get(event.category_id)?.type ?? null : null,
   }));
-  const projectionBudget = budgetsWithUsage.reduce((sum, budget) => sum + budget.limit_amount_pen, 0);
+  const projectionBudget = (currentBudgets ?? []).reduce((sum, budget) => sum + budget.limit_amount_pen, 0);
   const loanPaymentPen = (loans ?? []).reduce((sum, loan) => sum + toPen(loan.monthly_installment_amount, loan.currency), 0);
-  const projections = buildProjection(period, 12, projectionEvents, projectionBudget, installmentRows, loanPaymentPen, exchangeRate);
-  const financialTrajectory = buildFinancialTrajectory(period, projections, transactionRows, installmentRows, exchangeRate, netWorth, accountLiquidity);
+  const projections = buildProjection(current, 12, projectionEvents, projectionBudget, installmentRows, loanPaymentPen, exchangeRate);
+  const financialTrajectory = buildFinancialTrajectory(current, projections, transactionRows, installmentRows, exchangeRate, netWorth, accountLiquidity);
   return <DashboardPanel
     period={period}
+    currentPeriod={current}
+    periods={periods}
     totals={totals}
     netWorth={netWorth}
     liquidity={accountLiquidity}
@@ -155,6 +170,7 @@ async function DashboardContent() {
       loans: loans ?? [],
       investments: investments ?? [],
       categories: categories ?? [],
+      budgets: (budgets ?? []).filter((budget) => budget.category_id === null),
       refundable: [],
       exchangeRate,
       today: new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Lima' }).format(new Date()),
@@ -162,6 +178,6 @@ async function DashboardContent() {
   />;
 }
 
-export default function DashboardPage() {
-  return <Suspense fallback={<div className="rounded-2xl border border-zinc-200/80 bg-white p-6 text-sm text-zinc-500 dark:border-zinc-800 dark:bg-zinc-900">Cargando dashboard...</div>}><DashboardContent /></Suspense>;
+export default function DashboardPage({ searchParams }: { searchParams: Promise<{ period?: string | string[] }> }) {
+  return <Suspense fallback={<div className="rounded-2xl border border-zinc-200/80 bg-white p-6 text-sm text-zinc-500 dark:border-zinc-800 dark:bg-zinc-900">Cargando dashboard...</div>}><DashboardContent searchParams={searchParams} /></Suspense>;
 }

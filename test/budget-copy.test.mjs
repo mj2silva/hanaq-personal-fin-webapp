@@ -23,7 +23,7 @@ function harness({ rows = [], now = '2027-01-01T05:30:00Z', authenticated = true
         eq(key, value) { filters[key] = value; return this; },
         then(resolve) {
           calls.push({ filters });
-          return Promise.resolve({ data: rows.filter((row) => Object.entries(filters).every(([key, value]) => row[key] === value)).map(({ category_id, limit_amount_pen }) => ({ category_id, limit_amount_pen })), error: readError ? {} : null }).then(resolve);
+          return Promise.resolve({ data: rows.filter((row) => Object.entries(filters).every(([key, value]) => row[key] === value)).map(({ category_id, name, limit_amount_pen }) => ({ category_id, ...(name === undefined ? {} : { name }), limit_amount_pen })), error: readError ? {} : null }).then(resolve);
         },
         upsert(payload, options) {
           calls.push({ payload, options });
@@ -31,7 +31,7 @@ function harness({ rows = [], now = '2027-01-01T05:30:00Z', authenticated = true
             if (writeError) return { data: null, error: {} };
             const inserted = [];
             for (const row of payload) {
-              if (!rows.some((existing) => existing.user_id === row.user_id && existing.category_id === row.category_id && existing.period_year_month === row.period_year_month)) {
+              if (!rows.some((existing) => existing.user_id === row.user_id && existing.period_year_month === row.period_year_month && (row.category_id === null ? existing.category_id === null && existing.name === row.name : existing.category_id === row.category_id))) {
                 rows.push(row);
                 inserted.push({ category_id: row.category_id });
               }
@@ -51,7 +51,7 @@ function harness({ rows = [], now = '2027-01-01T05:30:00Z', authenticated = true
   class Clock extends Date { constructor() { super(now); } }
   const actions = {};
   new Function('require', 'exports', 'Date', compiled)(imports, actions, Clock);
-  return { copy: () => actions.copyPreviousBudgets(null, new FormData()), rows, calls, paths };
+  return { copy: (period) => { const form = new FormData(); if (period) form.set('period', period); return actions.copyPreviousBudgets(null, form); }, rows, calls, paths };
 }
 
 const row = (user_id, category_id, period_year_month, limit_amount_pen) => ({ user_id, category_id, period_year_month, limit_amount_pen });
@@ -72,6 +72,26 @@ test('usa el calendario de Lima, incluso antes de medianoche en año nuevo', asy
   const h = harness({ now: '2027-01-01T02:00:00Z', rows: [row(user, 'a', '2026-11', 50)] });
   assert.ok((await h.copy()).success.includes('1 presupuesto'));
   assert.ok(h.rows.some((item) => item.period_year_month === '2026-12' && item.limit_amount_pen === 50));
+});
+
+test('copia hacia el mes seleccionado, incluso al cambiar de año, y rechaza periodos inválidos', async () => {
+  const h = harness({ rows: [row(user, 'a', '2027-12', 50)] });
+  assert.match((await h.copy('2028-01')).success, /1 presupuesto/);
+  assert.ok(h.rows.some((item) => item.period_year_month === '2028-01'));
+  const calls = h.calls.length;
+  assert.match((await h.copy('2028-13')).error, /periodo/);
+  assert.equal(h.calls.length, calls);
+});
+
+test('copia presupuestos independientes sin sobrescribir los existentes', async () => {
+  const h = harness({ rows: [
+    { ...row(user, null, '2026-12', 500), name: 'Navidad' },
+    { ...row(user, null, '2026-12', 200), name: 'Viaje' },
+    { ...row(user, null, '2027-01', 900), name: 'Navidad' },
+  ] });
+  assert.match((await h.copy()).success, /1 presupuesto/);
+  assert.deepEqual(h.rows.filter((item) => item.period_year_month === '2027-01').map((item) => [item.name, item.limit_amount_pen]), [['Navidad', 900], ['Viaje', 200]]);
+  assert.deepEqual(h.calls.find((call) => call.options).options, { onConflict: 'user_id,name,period_year_month', ignoreDuplicates: true });
 });
 
 test('informa ausencia, sesión expirada y errores de lectura o escritura', async () => {

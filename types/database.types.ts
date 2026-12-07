@@ -75,7 +75,8 @@ export interface Database {
       };
       budgets: {
         Row: {
-          category_id: string;
+          category_id: string | null;
+          name: string | null;
           created_at: string;
           id: string;
           limit_amount_pen: number;
@@ -83,7 +84,8 @@ export interface Database {
           user_id: string;
         };
         Insert: {
-          category_id: string;
+          category_id?: string | null;
+          name?: string | null;
           created_at?: string;
           id?: string;
           limit_amount_pen: number;
@@ -91,7 +93,8 @@ export interface Database {
           user_id: string;
         };
         Update: {
-          category_id?: string;
+          category_id?: string | null;
+          name?: string | null;
           created_at?: string;
           id?: string;
           limit_amount_pen?: number;
@@ -776,6 +779,7 @@ export interface Database {
       transactions: {
         Row: {
           account_id: string | null;
+          budget_id: string | null;
           amount: number;
           applied_exchange_rate: number | null;
           category_id: string | null;
@@ -801,6 +805,7 @@ export interface Database {
         };
         Insert: {
           account_id?: string | null;
+          budget_id?: string | null;
           amount: number;
           applied_exchange_rate?: number | null;
           category_id?: string | null;
@@ -826,6 +831,7 @@ export interface Database {
         };
         Update: {
           account_id?: string | null;
+          budget_id?: string | null;
           amount?: number;
           applied_exchange_rate?: number | null;
           category_id?: string | null;
@@ -955,6 +961,10 @@ export interface Database {
       [_ in never]: never;
     };
     Functions: {
+      create_budgeted_transaction: {
+        Args: { p_args: Json; p_budget_id: string };
+        Returns: string;
+      };
       edit_transaction: {
         Args: { p_transaction_id: string; p_changes: Json };
         Returns: Json;

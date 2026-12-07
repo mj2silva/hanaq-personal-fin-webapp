@@ -1,5 +1,18 @@
 import { convertAmount, roundMoney, type Currency } from '../activity/calculations.ts';
 
+export function budgetedCategories<T extends { id: string }>(categories: T[], budgets: { category_id: string | null }[]): T[] {
+  const ids = new Set(budgets.map((budget) => budget.category_id));
+  return categories.filter((category) => ids.has(category.id));
+}
+
+export function selectedBudgetPeriod(value: string | string[] | undefined, current: string): string {
+  return typeof value === 'string' && /^\d{4}-(0[1-9]|1[0-2])$/.test(value) ? value : current;
+}
+
+export function independentBudgetIds(budget: { name: string | null; period_year_month: string }, budgets: { id: string; name: string | null; category_id: string | null; period_year_month: string }[]): string[] {
+  return budgets.filter((item) => item.category_id === null && budget.name !== null && item.name === budget.name && item.period_year_month <= budget.period_year_month).map((item) => item.id);
+}
+
 export interface BudgetUsageInput {
   id: string;
   type: string;
@@ -42,6 +55,24 @@ export function isInstallmentActive(period: string, startPeriod: string, totalIn
   const [targetYear, targetMonth] = period.split('-').map(Number);
   const offset = (targetYear - year) * 12 + targetMonth - month;
   return offset >= 0 && offset < totalInstallments;
+}
+
+export function calculateIndependentBudgetUsage(
+  budgetId: string | string[],
+  period: string,
+  transactions: { budgetId: string | null; type: string; amount: number; currency: Currency; transactionDate: string; isInstallment: boolean }[],
+  installments: { budgetId: string | null; startPeriod: string; totalInstallments: number; monthlyTotal: number; currency: Currency }[],
+  repayments: { budgetId: string | null; amount: number; currency: Currency; transactionDate: string }[],
+  rate: number | null
+): number {
+  const toPen = (amount: number, currency: Currency) => convertAmount(amount, currency, 'PEN', rate);
+  const ids = new Set(Array.isArray(budgetId) ? budgetId : [budgetId]);
+  const direct = transactions.filter((item) => item.budgetId !== null && ids.has(item.budgetId) && item.transactionDate.slice(0, 7) === period);
+  const expenses = direct.filter((item) => item.type === 'EXPENSE' && !item.isInstallment).reduce((sum, item) => sum + toPen(item.amount, item.currency), 0);
+  const refunds = direct.filter((item) => item.type === 'REFUND').reduce((sum, item) => sum + toPen(item.amount, item.currency), 0);
+  const installmentTotal = installments.filter((item) => item.budgetId !== null && ids.has(item.budgetId) && isInstallmentActive(period, item.startPeriod, item.totalInstallments)).reduce((sum, item) => sum + toPen(item.monthlyTotal, item.currency), 0);
+  const repaid = repayments.filter((item) => item.budgetId !== null && ids.has(item.budgetId) && item.transactionDate.slice(0, 7) === period).reduce((sum, item) => sum + toPen(item.amount, item.currency), 0);
+  return Math.max(0, roundMoney(expenses + installmentTotal - refunds - repaid));
 }
 
 export function calculateBudgetUsage(

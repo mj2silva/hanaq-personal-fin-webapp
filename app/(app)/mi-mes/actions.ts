@@ -39,28 +39,43 @@ function revalidateMonth() {
   revalidatePath('/dashboard');
 }
 
-export async function copyPreviousBudgets(): Promise<MonthActionState> {
+export async function copyPreviousBudgets(_state: MonthActionState | null, formData: FormData): Promise<MonthActionState> {
   try {
     const { supabase, user } = await authenticatedClient();
     const parts = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Lima', year: 'numeric', month: '2-digit' }).formatToParts(new Date());
-    const year = Number(parts.find((part) => part.type === 'year')?.value);
-    const month = Number(parts.find((part) => part.type === 'month')?.value);
-    const period = `${year}-${String(month).padStart(2, '0')}`;
+    const current = `${parts.find((part) => part.type === 'year')?.value}-${parts.find((part) => part.type === 'month')?.value}`;
+    const period = periodSchema.parse(value(formData, 'period') ?? current);
+    const [year, month] = period.split('-').map(Number);
     const previousPeriod = `${month === 1 ? year - 1 : year}-${String(month === 1 ? 12 : month - 1).padStart(2, '0')}`;
     const { data: previous, error: readError } = await supabase.from('budgets')
-      .select('category_id, limit_amount_pen')
+      .select('category_id, name, limit_amount_pen')
       .eq('user_id', user.id)
       .eq('period_year_month', previousPeriod);
     if (readError) throw new Error('No se pudieron consultar los presupuestos anteriores.');
     if (!previous?.length) return { success: 'No hay presupuestos en el mes anterior.' };
 
-    const { data: inserted, error: writeError } = await supabase.from('budgets').upsert(
-      previous.map((budget) => ({ ...budget, user_id: user.id, period_year_month: period })),
-      { onConflict: 'user_id,category_id,period_year_month', ignoreDuplicates: true }
-    ).select('category_id');
-    if (writeError) throw new Error('No se pudieron copiar los presupuestos.');
+    const categoryBudgets = previous.filter((budget) => budget.category_id !== null);
+    const independentBudgets = previous.filter((budget) => budget.category_id === null);
+    let categoryCount = 0;
+    if (categoryBudgets.length) {
+      const { data, error } = await supabase.from('budgets').upsert(
+        categoryBudgets.map((budget) => ({ ...budget, user_id: user.id, period_year_month: period })),
+        { onConflict: 'user_id,category_id,period_year_month', ignoreDuplicates: true }
+      ).select('category_id');
+      if (error) throw new Error('No se pudieron copiar los presupuestos.');
+      categoryCount = data?.length ?? 0;
+    }
+    let independentCount = 0;
+    if (independentBudgets.length) {
+      const { data, error } = await supabase.from('budgets').upsert(
+        independentBudgets.map((budget) => ({ ...budget, user_id: user.id, period_year_month: period })),
+        { onConflict: 'user_id,name,period_year_month', ignoreDuplicates: true }
+      ).select('id');
+      if (error) throw new Error('No se pudieron copiar los presupuestos independientes.');
+      independentCount = data?.length ?? 0;
+    }
     revalidateMonth();
-    const count = inserted?.length ?? 0;
+    const count = categoryCount + independentCount;
     return { success: count ? `Se copiaron ${count} presupuesto(s). Los existentes no se modificaron.` : 'No se copiaron presupuestos: ya existen para este mes.', token: crypto.randomUUID() };
   } catch (error) {
     return failure(error);
@@ -72,18 +87,21 @@ export async function saveBudget(
   formData: FormData
 ): Promise<MonthActionState> {
   try {
-    const categoryId = z.string().uuid().parse(value(formData, 'categoryId'));
+    const categoryId = z.string().uuid().optional().parse(value(formData, 'categoryId'));
+    const name = z.string().trim().min(1).max(100).optional().parse(value(formData, 'name'));
+    if (!!categoryId === !!name) throw new Error('Selecciona una categoría o indica un nombre.');
     const period = periodSchema.parse(value(formData, 'period'));
     const limit = amountSchema.parse(value(formData, 'limitAmountPen'));
     const { supabase, user } = await authenticatedClient();
     const { error } = await supabase.from('budgets').upsert(
       {
         user_id: user.id,
-        category_id: categoryId,
+        category_id: categoryId ?? null,
+        name: name ?? null,
         period_year_month: period,
         limit_amount_pen: limit,
       },
-      { onConflict: 'user_id,category_id,period_year_month' }
+      { onConflict: categoryId ? 'user_id,category_id,period_year_month' : 'user_id,name,period_year_month' }
     );
     if (error) throw new Error('No se pudo guardar el presupuesto.');
     revalidateMonth();
