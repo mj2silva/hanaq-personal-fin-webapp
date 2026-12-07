@@ -131,6 +131,7 @@ export function FinancialChart({ data, currentPeriod }: FinancialChartProps) {
           <p className="mt-1 text-sm text-zinc-500">
             Compara la trayectoria de tus flujos y saldos mensuales en un solo gráfico interactivo.
           </p>
+          <p className="mt-1 text-xs text-zinc-500">Las proyecciones anteriores son estimaciones parciales reconstruidas con presupuestos, eventos activos y cuotas disponibles; no son instantáneas históricas. No incluyen préstamos históricos y usan el tipo de cambio actual. Patrimonio y liquidez históricos proyectados no están disponibles.</p>
         </div>
         <div className="flex flex-wrap gap-3">
           <label className="text-sm">

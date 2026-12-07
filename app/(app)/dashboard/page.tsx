@@ -4,7 +4,7 @@ import { redirect } from 'next/navigation';
 import { Suspense } from 'react';
 import { createClient } from '@/lib/supabase/server';
 import { calculateBudgetUsage, type BudgetUsageInput, type FixedExpenseUsageInput, type InstallmentUsageInput, type SharedRepaymentInput } from '@/lib/month/calculations';
-import { buildProjection, buildFinancialTrajectory, calculateMonthTotals, type DashboardInstallment, type DashboardTransaction, type ProjectionEvent } from '@/lib/dashboard/calculations';
+import { buildProjection, buildFinancialTrajectory, buildHistoricalProjections, calculateMonthTotals, type DashboardInstallment, type DashboardTransaction, type ProjectionEvent } from '@/lib/dashboard/calculations';
 import { convertAmount } from '@/lib/activity/calculations';
 import { DashboardPanel } from '@/components/dashboard/dashboard-panel';
 import { dashboardPeriods, resolveDashboardPeriod } from '@/lib/dashboard/period';
@@ -151,7 +151,8 @@ async function DashboardContent({ searchParams }: { searchParams: Promise<{ peri
   const projectionBudget = (currentBudgets ?? []).reduce((sum, budget) => sum + budget.limit_amount_pen, 0);
   const loanPaymentPen = (loans ?? []).reduce((sum, loan) => sum + toPen(loan.monthly_installment_amount, loan.currency), 0);
   const projections = buildProjection(current, 12, projectionEvents, projectionBudget, installmentRows, loanPaymentPen, exchangeRate);
-  const financialTrajectory = buildFinancialTrajectory(current, projections, transactionRows, installmentRows, exchangeRate, netWorth, accountLiquidity);
+  const historicalProjections = buildHistoricalProjections(current, (budgets ?? []).map((budget) => ({ period: budget.period_year_month, amount: budget.limit_amount_pen })), projectionEvents, installmentRows, exchangeRate);
+  const financialTrajectory = buildFinancialTrajectory(current, projections, transactionRows, installmentRows, exchangeRate, netWorth, accountLiquidity, historicalProjections);
   return <DashboardPanel
     period={period}
     currentPeriod={current}

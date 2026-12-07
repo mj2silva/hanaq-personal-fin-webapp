@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildProjectionComparison } from '../lib/dashboard/calculations.ts';
+import { buildFinancialTrajectory, buildHistoricalProjections, buildProjectionComparison } from '../lib/dashboard/calculations.ts';
 
 test('buildProjectionComparison combines recent actuals with current projections', () => {
   const comparison = buildProjectionComparison(
@@ -65,4 +65,29 @@ test('buildProjectionComparison returns zero actuals and no forecast where data 
     projectedExpenses: null,
     projectedNet: null,
   });
+});
+
+test('reconstruye meses anteriores disponibles sin inventar indicadores ausentes', () => {
+  const historical = buildHistoricalProjections('2026-02', [
+    { period: '2025-01', amount: 100 }, { period: '2025-01', amount: 50 },
+    { period: '2026-02', amount: 999 },
+  ], [
+    { name: 'Sueldo', expectedPeriod: '2025-12', amount: 100, currency: 'USD', isRecurring: true, categoryType: 'INCOME' },
+    { name: 'Compra', expectedPeriod: '2026-01', amount: 20, currency: 'PEN', isRecurring: false, categoryType: 'EXPENSE' },
+  ], [{ startPeriod: '2025-12', totalInstallments: 2, monthlyTotal: 10, currency: 'PEN' }], 4);
+  assert.deepEqual(historical.map((point) => point.period), ['2025-01', '2025-12', '2026-01']);
+  assert.equal(historical[0].projectedIncome, null);
+  assert.equal(historical[0].projectedExpenses, 150);
+  assert.equal(historical[0].projectedNet, null);
+  assert.equal(historical[1].projectedNet, 390);
+  assert.equal(historical[2].projectedNet, 370);
+  const trajectory = buildFinancialTrajectory('2026-02', [], [], [], 4, 1000, 500, historical);
+  assert.equal(trajectory.find((point) => point.period === '2025-01').projectedExpenses, 150);
+  assert.equal(trajectory.find((point) => point.period === '2025-12').projectedNet, 390);
+  assert.equal(trajectory.find((point) => point.period === '2025-12').projectedNetWorth, null);
+  assert.equal(trajectory.find((point) => point.period === '2026-02').projectedNet, null);
+});
+
+test('sin datos históricos no se generan proyecciones anteriores', () => {
+  assert.deepEqual(buildHistoricalProjections('2026-02', [], [], [], 4), []);
 });

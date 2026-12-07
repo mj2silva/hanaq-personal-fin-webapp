@@ -54,9 +54,36 @@ const updateAccountSchema = accountSchema.extend({
   id: z.string().uuid(),
 });
 
+const creditLimitValue = z.string().trim().regex(/^\d{1,10}(?:\.\d{1,2})?$/, 'Ingresa un monto válido con hasta dos decimales.').transform(Number);
+
 const updateCardSchema = cardSchema.extend({
   id: z.string().uuid(),
+  limitAmount: creditLimitValue,
+  expectedLimit: creditLimitValue,
+  expectedCurrency: z.enum(['PEN', 'USD']),
 });
+
+export async function updateCreditCardLimit(_state: AccountsActionState | null, formData: FormData): Promise<AccountsActionState> {
+  try {
+    const id = z.string().uuid().parse(formData.get('id'));
+    const expectedLimit = creditLimitValue.parse(formData.get('expectedLimit'));
+    const expectedCurrency = z.enum(['PEN', 'USD']).parse(formData.get('expectedCurrency'));
+    const limit = creditLimitValue.parse(formData.get('limitAmount'));
+    if (limit === 0) throw new Error('La línea debe ser mayor que cero: cero desactiva el control de límite.');
+    const { supabase, user } = await authenticatedClient();
+    const { data, error } = await supabase.from('credit_cards').update({ credit_limit_amount: limit })
+      .eq('id', id).eq('user_id', user.id).eq('credit_limit_amount', expectedLimit)
+      .eq('credit_limit_currency', expectedCurrency).select('id').maybeSingle();
+    if (error) throw new Error('No se pudo actualizar la línea de crédito.');
+    if (!data) throw new Error('La tarjeta no existe o su línea cambió. Actualiza la página e inténtalo nuevamente.');
+    revalidatePath('/cuentas');
+    revalidatePath('/dashboard');
+    revalidatePath('/actividad');
+    return { success: 'Línea de crédito actualizada correctamente.' };
+  } catch (error) {
+    return failure(error);
+  }
+}
 
 const loanSchema = z.object({
   lenderName: z.string().trim().min(1, 'El acreedor es obligatorio.').max(100),
@@ -265,6 +292,8 @@ export async function updateCreditCard(
       bankName: formData.get('bankName') || undefined,
       limitCurrency: formData.get('limitCurrency'),
       limitAmount: formData.get('limitAmount'),
+      expectedLimit: formData.get('expectedLimit'),
+      expectedCurrency: formData.get('expectedCurrency'),
       alertPercentage: formData.get('alertPercentage') || undefined,
       debtPen: formData.get('debtPen'),
       debtUsd: formData.get('debtUsd'),
@@ -275,10 +304,11 @@ export async function updateCreditCard(
       exemptionRule: formData.get('exemptionRule'),
       exemptionMinAmount: formData.get('exemptionMinAmount'),
     });
+    if (input.limitAmount === 0 && input.expectedLimit > 0) throw new Error('La línea debe ser mayor que cero: cero desactiva el control de límite.');
     const { supabase, user } = await authenticatedClient();
     const { data: card, error: readError } = await supabase.from('credit_cards').select('initial_debt_pen,initial_debt_usd,current_debt_pen,current_debt_usd').eq('id', input.id).eq('user_id', user.id).maybeSingle();
     if (readError || !card) throw new Error('La tarjeta no existe.');
-    const { error } = await supabase.from('credit_cards').update({
+    const { data, error } = await supabase.from('credit_cards').update({
       name: input.name,
       bank_name: input.bankName || null,
       credit_limit_currency: input.limitCurrency,
@@ -294,8 +324,9 @@ export async function updateCreditCard(
       desgravamen_max_pen: input.desgravamenMaxPen,
       exemption_rule: input.exemptionRule,
       exemption_min_amount: input.exemptionMinAmount,
-    }).eq('id', input.id).eq('user_id', user.id);
+    }).eq('id', input.id).eq('user_id', user.id).eq('credit_limit_amount', input.expectedLimit).eq('credit_limit_currency', input.expectedCurrency).select('id').maybeSingle();
     if (error) throw new Error('No se pudo actualizar la tarjeta.');
+    if (!data) throw new Error('La tarjeta no existe o su línea cambió. Actualiza la página e inténtalo nuevamente.');
     revalidatePath('/cuentas');
     return { success: 'Tarjeta actualizada correctamente.' };
   } catch (error) {

@@ -17,6 +17,8 @@ export function EditCardDialog({ card }: { card: Tables<'credit_cards'> }) {
       <dialog ref={dialogRef} className="fixed inset-0 m-auto max-h-[90vh] w-[min(92vw,38rem)] overflow-y-auto rounded-2xl border border-zinc-200 bg-white p-0 text-zinc-900 shadow-2xl backdrop:bg-zinc-950/45 backdrop:backdrop-blur-sm dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-100">
         <form action={action} className="p-6">
           <input type="hidden" name="id" value={card.id} />
+          <input type="hidden" name="expectedLimit" value={card.credit_limit_amount} />
+          <input type="hidden" name="expectedCurrency" value={card.credit_limit_currency} />
           <div className="flex items-start justify-between gap-4"><div><h3 className="text-lg font-semibold">Editar tarjeta</h3><p className="text-sm text-zinc-500">Actualiza línea, deuda inicial y condiciones.</p></div><button type="button" onClick={() => dialogRef.current?.close()} aria-label="Cerrar" className="text-xl text-zinc-500">×</button></div>
           <div className="mt-5 grid gap-4 sm:grid-cols-2">
             <label className="text-sm">Nombre<input name="name" required defaultValue={card.name} className={field} /></label><label className="text-sm">Banco<input name="bankName" defaultValue={card.bank_name ?? ''} className={field} /></label>

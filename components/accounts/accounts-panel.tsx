@@ -5,6 +5,7 @@ import { createAccount, createCreditCard, createInvestment, createLoan, recordIn
 import type { Tables } from '@/types/database.types';
 import { EditAccountDialog } from '@/components/accounts/edit-account-dialog';
 import { EditCardDialog } from '@/components/accounts/edit-card-dialog';
+import { EditCardLimitDialog } from '@/components/accounts/edit-card-limit-dialog';
 import { EditLoanRatesDialog } from '@/components/accounts/edit-loan-rates-dialog';
 import { RegistrationDialog } from '@/components/accounts/registration-dialog';
 import { calculateCardLineUsage, calculateCreditCardTotals } from '@/lib/accounts/credit-card-calculations';
@@ -133,7 +134,7 @@ export function AccountsPanel({ accounts, cards, loans, investments, exchangeRat
                   <p className="font-medium">{card.name}</p>
                   <p className="text-xs text-zinc-500">{card.bank_name ?? 'Tarjeta de crédito'}</p>
                 </div>
-                <EditCardDialog card={card} />
+                <div className="flex items-center gap-4"><EditCardLimitDialog key={`${card.credit_limit_amount}-${card.credit_limit_currency}`} card={card} /><EditCardDialog key={`${card.credit_limit_amount}-${card.credit_limit_currency}`} card={card} /></div>
               </div>
               <div className="mt-3 grid gap-2 text-sm sm:grid-cols-2">
                 <p>Deuda PEN: <span className="font-medium">{money(card.current_debt_pen, 'PEN')}</span></p>

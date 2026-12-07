@@ -43,6 +43,41 @@ export interface ProjectionComparisonMonth {
   projectedNet: number | null;
 }
 
+export interface HistoricalBudget {
+  period: string;
+  amount: number;
+}
+
+export function buildHistoricalProjections(currentPeriod: string, budgets: HistoricalBudget[], events: ProjectionEvent[], installments: DashboardInstallment[], rate: number | null): ProjectionComparisonMonth[] {
+  const periods = new Set(budgets.filter((budget) => budget.period < currentPeriod).map((budget) => budget.period));
+  for (const event of events) {
+    if (event.expectedPeriod >= currentPeriod) continue;
+    periods.add(event.expectedPeriod);
+    if (event.isRecurring) {
+      for (let period = shiftPeriod(event.expectedPeriod, 1); period < currentPeriod; period = shiftPeriod(period, 1)) periods.add(period);
+    }
+  }
+  for (const installment of installments) {
+    for (let index = 0; index < installment.totalInstallments; index += 1) {
+      const period = shiftPeriod(installment.startPeriod, index);
+      if (period >= currentPeriod) break;
+      periods.add(period);
+    }
+  }
+  return [...periods].sort().map((period) => {
+    const applicableEvents = events.filter((event) => event.isRecurring ? event.expectedPeriod <= period : event.expectedPeriod === period);
+    const incomeEvents = applicableEvents.filter((event) => event.categoryType !== 'EXPENSE');
+    const expenseEvents = applicableEvents.filter((event) => event.categoryType === 'EXPENSE');
+    const monthBudgets = budgets.filter((budget) => budget.period === period);
+    const monthInstallments = installments.filter((installment) => period >= installment.startPeriod && period < shiftPeriod(installment.startPeriod, installment.totalInstallments));
+    const toPen = (amount: number, currency: Currency) => convertAmount(amount, currency, 'PEN', rate);
+    const income = incomeEvents.length ? roundMoney(incomeEvents.reduce((sum, event) => sum + toPen(event.amount, event.currency), 0)) : null;
+    const expenses = monthBudgets.length || expenseEvents.length || monthInstallments.length
+      ? roundMoney(monthBudgets.reduce((sum, budget) => sum + budget.amount, 0) + expenseEvents.reduce((sum, event) => sum + toPen(event.amount, event.currency), 0) + monthInstallments.reduce((sum, installment) => sum + toPen(installment.monthlyTotal, installment.currency), 0)) : null;
+    return { period, actualIncome: null, actualExpenses: null, actualNet: null, projectedIncome: income, projectedExpenses: expenses, projectedNet: income !== null && expenses !== null ? roundMoney(income - expenses) : null };
+  });
+}
+
 export interface WealthProjectionPoint {
   period: string;
   actualNetWorth: number | null;
@@ -177,9 +212,19 @@ export function buildFinancialTrajectory(
   installments: DashboardInstallment[],
   rate: number | null,
   currentNetWorth: number,
-  currentLiquidity: number
+  currentLiquidity: number,
+  historicalProjections: ProjectionComparisonMonth[] = []
 ): FinancialTrajectoryPoint[] {
   const comparison = buildProjectionComparison(startPeriod, projections, transactions, installments, rate);
+  for (const historical of historicalProjections) {
+    if (historical.period >= startPeriod) continue;
+    const existing = comparison.find((point) => point.period === historical.period);
+    if (existing) Object.assign(existing, { projectedIncome: historical.projectedIncome, projectedExpenses: historical.projectedExpenses, projectedNet: historical.projectedNet });
+    else {
+      const actual = calculateMonthTotals(historical.period, transactions, installments, rate);
+      comparison.push({ ...historical, actualIncome: actual.income, actualExpenses: actual.expenses, actualNet: actual.net });
+    }
+  }
   const wealth = buildWealthProjection(startPeriod, projections, currentNetWorth, currentLiquidity);
   const comparisonByPeriod = new Map(comparison.map((point) => [point.period, point]));
   const wealthByPeriod = new Map(wealth.map((point) => [point.period, point]));
