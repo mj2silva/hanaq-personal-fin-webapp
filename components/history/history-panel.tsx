@@ -1,4 +1,5 @@
 import type { HistoryCategory, HistoryMonth, HistoryYear } from '@/lib/history/calculations';
+import type { HistorySource } from '@/lib/history/filter';
 import type { Tables } from '@/types/database.types';
 
 function money(value: number) {
@@ -26,10 +27,19 @@ function Summary({ title, data, categories, view }: { title: string; data: Histo
   </section>;
 }
 
-export function HistoryPanel({ period, current, through, month, year, categories, error, view }: { period: string; current: string; through: string; month: HistoryMonth | null; year: HistoryYear | null; categories: Tables<'categories'>[]; error: string | null; view: HistoryView }) {
+export function HistoryPanel({ period, current, through, month, year, categories, error, view, accounts, cards, source }: { period: string; current: string; through: string; month: HistoryMonth | null; year: HistoryYear | null; categories: Tables<'categories'>[]; error: string | null; view: HistoryView; accounts: Tables<'accounts'>[]; cards: Tables<'credit_cards'>[]; source: HistorySource | null }) {
   return <div className="space-y-6">
     <div><h1 className="text-2xl font-bold">Historial</h1><p className="mt-1 text-sm text-zinc-500">Consulta tus resultados mensuales y anuales en soles.</p></div>
-    <form action="/historial" className="flex flex-wrap items-end gap-3"><label className="text-sm font-medium">Mes a consultar<input type="month" name="mes" min="0001-01" max={current} defaultValue={period} required className="mt-1 block rounded-lg border border-zinc-300 bg-white px-3 py-2 dark:border-zinc-700 dark:bg-zinc-900" /></label><label className="text-sm font-medium">Vista<select name="vista" defaultValue={view} className="mt-1 block rounded-lg border border-zinc-300 bg-white px-3 py-2 dark:border-zinc-700 dark:bg-zinc-900"><option value="unificado">Unificada</option><option value="categoria">Por categoría</option><option value="presupuesto">Por presupuesto</option></select></label><button className="rounded-lg bg-zinc-900 px-4 py-2 text-sm font-semibold text-white dark:bg-zinc-100 dark:text-zinc-900">Consultar</button></form>
+    <form action="/historial" className="rounded-2xl border border-zinc-200 bg-white p-5 dark:border-zinc-800 dark:bg-zinc-900">
+      <h2 className="mb-4 font-semibold">Filtros</h2>
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4 lg:items-end">
+        <label className="text-sm font-medium">Mes a consultar<input type="month" name="mes" min="0001-01" max={current} defaultValue={period} required className="mt-1 block w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 dark:border-zinc-700 dark:bg-zinc-900" /></label>
+        <label className="text-sm font-medium">Vista<select name="vista" defaultValue={view} className="mt-1 block w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 dark:border-zinc-700 dark:bg-zinc-900"><option value="unificado">Unificada</option><option value="categoria">Por categoría</option><option value="presupuesto">Por presupuesto</option></select></label>
+        <label className="text-sm font-medium">Cuenta o tarjeta<select name="origen" defaultValue={source ? `${source.kind}:${source.id}` : ''} className="mt-1 block w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 dark:border-zinc-700 dark:bg-zinc-900"><option value="">Todas</option><optgroup label="Cuentas">{accounts.map((item) => <option key={item.id} value={`account:${item.id}`}>{item.name}{item.is_active ? '' : ' (inactiva)'}</option>)}</optgroup><optgroup label="Tarjetas">{cards.map((item) => <option key={item.id} value={`card:${item.id}`}>{item.name}{item.is_active ? '' : ' (inactiva)'}</option>)}</optgroup></select></label>
+        <button className="rounded-lg bg-zinc-900 px-4 py-2 text-sm font-semibold text-white dark:bg-zinc-100 dark:text-zinc-900">Consultar</button>
+      </div>
+    </form>
+    {source && <p className="text-sm text-zinc-500">Los movimientos y cuotas corresponden a la cuenta o tarjeta seleccionada. Los presupuestos son globales; los pagos fijos sin movimiento asociado no se incluyen en el filtro.</p>}
     <p className="text-sm text-zinc-500">Son cálculos actuales sobre los registros existentes, no cierres inmutables. Se usa la última tasa disponible; cambios en la tasa, las plantillas o las transacciones pueden modificar el historial. Los pagos fijos se atribuyen al periodo de su checklist.</p>
     {error && <p role="alert" className="rounded-xl border border-red-300 p-4 text-sm text-red-700 dark:text-red-400">{error}</p>}
     {month && <Summary title={`Mes ${period}`} data={month} categories={categories} view={view} />}

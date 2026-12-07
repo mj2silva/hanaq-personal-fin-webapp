@@ -961,6 +961,14 @@ export interface Database {
       [_ in never]: never;
     };
     Functions: {
+      pay_fixed_expense: {
+        Args: { p_fixed_expense_id: string; p_period: string; p_transaction_id?: string | null; p_amount?: number | null; p_account_id?: string | null; p_credit_card_id?: string | null };
+        Returns: string;
+      };
+      reverse_fixed_expense: {
+        Args: { p_checklist_id: string };
+        Returns: undefined;
+      };
       create_budgeted_transaction: {
         Args: { p_args: Json; p_budget_id: string };
         Returns: string;

@@ -44,7 +44,7 @@ export interface SharedRepaymentInput {
 
 export interface FixedExpenseUsageInput {
   transactionId: string | null;
-  categoryId: string;
+  categoryId: string | null;
   amount: number;
   currency: Currency;
   period: string;

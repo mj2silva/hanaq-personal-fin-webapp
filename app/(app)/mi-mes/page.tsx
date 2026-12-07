@@ -38,7 +38,7 @@ async function MiMesContent({ searchParams }: { searchParams: Promise<{ period?:
     supabase.from('categories').select('*').eq('user_id', user.id).order('name'),
     supabase.from('budgets').select('*').eq('user_id', user.id),
     supabase.from('fixed_expenses_template').select('*').eq('user_id', user.id).order('due_day').order('name'),
-    supabase.from('monthly_fixed_checklist').select('*').eq('user_id', user.id).eq('period_year_month', current),
+    supabase.from('monthly_fixed_checklist').select('*').eq('user_id', user.id).eq('period_year_month', period),
     supabase.from('accounts').select('*').eq('user_id', user.id).eq('is_active', true).order('name'),
     supabase.from('credit_cards').select('*').eq('user_id', user.id).eq('is_active', true).order('name'),
     supabase.from('transactions').select('*').eq('user_id', user.id),
@@ -98,12 +98,13 @@ async function MiMesContent({ searchParams }: { searchParams: Promise<{ period?:
         const actualAmount = entry.actual_amount;
         if (!template || actualAmount === null) return [];
         const transaction = entry.transaction_id ? transactionById.get(entry.transaction_id) : undefined;
+        if (transaction?.budget_id) return [];
         return [{
           transactionId: entry.transaction_id,
-          categoryId: template.category_id,
+          categoryId: transaction ? transaction.category_id : template.category_id,
           amount: transaction?.amount ?? actualAmount,
           currency: transaction?.currency ?? template.currency,
-          period: current,
+          period,
         }];
       });
   const usageByCategory = new Map((categories ?? []).map((category) => [
@@ -145,7 +146,7 @@ async function MiMesContent({ searchParams }: { searchParams: Promise<{ period?:
       rate?.usd_to_pen_rate ?? null
     ),
   }));
-  return <MonthPanel period={period} currentPeriod={current} categories={categories ?? []} budgets={budgetsWithUsage} items={items} accounts={accounts ?? []} cards={cards ?? []} />;
+  return <MonthPanel period={period} categories={categories ?? []} budgets={budgetsWithUsage} items={items} accounts={accounts ?? []} cards={cards ?? []} transactions={transactions ?? []} />;
 }
 
 export default function MiMesPage({ searchParams }: { searchParams: Promise<{ period?: string | string[] }> }) {

@@ -110,16 +110,17 @@ test('Dashboard converts projected card expenses without forwarding a submitted 
   assert.equal(writes[0].payload.is_active, false);
 });
 
-test('Mi Mes sends fixed card expenses in their original currency without a rate', async () => {
+test('Mi Mes delegates fixed card expenses atomically without a rate', async () => {
   const { actions, calls, writes } = harness('../app/(app)/mi-mes/actions.ts');
   const result = await actions.payFixedExpense(null, form({ fixedExpenseId: eventId, period: '2026-03', actualAmount: '120', creditCardId: cardId }));
   assert.ok(result.success, result.error);
-  assert.equal(calls[0].name, 'create_transaction');
-  assert.equal(calls[0].args.p_currency, 'USD');
+  assert.equal(calls[0].name, 'pay_fixed_expense');
+  assert.equal(calls[0].args.p_fixed_expense_id, eventId);
+  assert.equal(calls[0].args.p_period, '2026-03');
   assert.equal(calls[0].args.p_amount, 120);
   assert.equal(calls[0].args.p_credit_card_id, cardId);
   assert.equal(calls[0].args.p_applied_exchange_rate, undefined);
-  assert.equal(writes[0].payload.transaction_id, transactionId);
+  assert.equal(writes.length, 0);
 });
 
 test('all card entrypoints surface limit errors without completing follow-up writes', async () => {

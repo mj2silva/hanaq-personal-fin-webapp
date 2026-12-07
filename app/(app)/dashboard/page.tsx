@@ -114,7 +114,8 @@ async function DashboardContent({ searchParams }: { searchParams: Promise<{ peri
     const template = (templates ?? []).find((item) => item.id === entry.fixed_expense_id);
     if (!template || entry.actual_amount === null) return [];
     const transaction = entry.transaction_id ? transactionById.get(entry.transaction_id) : undefined;
-    return [{ transactionId: entry.transaction_id, categoryId: template.category_id, amount: transaction?.amount ?? entry.actual_amount, currency: transaction?.currency ?? template.currency, period }];
+    if (transaction?.budget_id) return [];
+    return [{ transactionId: entry.transaction_id, categoryId: transaction ? transaction.category_id : template.category_id, amount: transaction?.amount ?? entry.actual_amount, currency: transaction?.currency ?? template.currency, period }];
   });
   const transactionCategoryById = new Map((transactions ?? []).map((transaction) => [transaction.id, transaction.category_id]));
   const sharedRepayments: SharedRepaymentInput[] = (repaymentTransactions ?? []).map((transaction) => ({

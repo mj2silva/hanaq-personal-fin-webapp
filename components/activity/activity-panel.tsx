@@ -82,11 +82,13 @@ export function ActivityPanel({
   const [typeFilter, setTypeFilter] = useState<'ALL' | Transaction['type']>('ALL');
   const [monthFilter, setMonthFilter] = useState('');
   const [search, setSearch] = useState('');
+  const [sourceFilter, setSourceFilter] = useState('');
 
   const normalizedSearch = search.trim().toLowerCase();
   const filtered = transactions.filter((transaction) => {
     if (typeFilter !== 'ALL' && transaction.type !== typeFilter) return false;
     if (monthFilter && toLimaMonth(transaction.transaction_date) !== monthFilter) return false;
+    if (sourceFilter && sourceFilter !== `account:${transaction.account_id}` && sourceFilter !== `account:${transaction.destination_account_id}` && sourceFilter !== `card:${transaction.credit_card_id}`) return false;
     if (normalizedSearch && !transaction.description.toLowerCase().includes(normalizedSearch)) return false;
     return true;
   });
@@ -150,7 +152,7 @@ export function ActivityPanel({
 
       {tab === 'history' && (
         <section role="tabpanel" aria-label="Historial de movimientos" className="space-y-4">
-          <div className="grid gap-3 sm:grid-cols-3">
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             <label className="text-xs text-zinc-500">
               Buscar
               <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Descripción" className={fieldClass} />
@@ -167,6 +169,14 @@ export function ActivityPanel({
             <label className="text-xs text-zinc-500">
               Mes
               <input type="month" value={monthFilter} onChange={(event) => setMonthFilter(event.target.value)} className={fieldClass} />
+            </label>
+            <label className="text-xs text-zinc-500">
+              Cuenta o tarjeta
+              <select value={sourceFilter} onChange={(event) => setSourceFilter(event.target.value)} className={selectClass}>
+                <option value="">Todas</option>
+                <optgroup label="Cuentas">{Object.entries(names.accounts).map(([id, name]) => <option key={id} value={`account:${id}`}>{name}</option>)}</optgroup>
+                <optgroup label="Tarjetas">{Object.entries(names.cards).map(([id, name]) => <option key={id} value={`card:${id}`}>{name}</option>)}</optgroup>
+              </select>
             </label>
           </div>
 
