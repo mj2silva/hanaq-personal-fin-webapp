@@ -47,7 +47,7 @@ export async function copyPreviousBudgets(_state: MonthActionState | null, formD
     const [year, month] = period.split('-').map(Number);
     const previousPeriod = `${month === 1 ? year - 1 : year}-${String(month === 1 ? 12 : month - 1).padStart(2, '0')}`;
     const { data: previous, error: readError } = await supabase.from('budgets')
-      .select('category_id, name, limit_amount_pen')
+      .select('category_id, name, limit_amount_pen, monthly_base_amount')
       .eq('user_id', user.id)
       .eq('period_year_month', previousPeriod);
     if (readError) throw new Error('No se pudieron consultar los presupuestos anteriores.');
@@ -91,6 +91,9 @@ export async function saveBudget(
     if (!!categoryId === !!name) throw new Error('Selecciona una categoría o indica un nombre.');
     const period = periodSchema.parse(value(formData, 'period'));
     const limit = amountSchema.parse(value(formData, 'limitAmountPen'));
+    const rawBase = value(formData, 'monthlyBaseAmount');
+    if (!categoryId && rawBase !== undefined) throw new Error('La base mensual solo se aplica a presupuestos por categoría.');
+    const base = rawBase === undefined ? null : z.string().regex(/^\d{1,10}(?:\.\d{1,2})?$/, 'La base mensual debe ser un monto válido en PEN con hasta dos decimales.').transform(Number).parse(rawBase);
     const { supabase, user } = await authenticatedClient();
     const { error } = await supabase.from('budgets').upsert(
       {
@@ -99,6 +102,7 @@ export async function saveBudget(
         name: name ?? null,
         period_year_month: period,
         limit_amount_pen: limit,
+        monthly_base_amount: base,
       },
       { onConflict: categoryId ? 'user_id,category_id,period_year_month' : 'user_id,name,period_year_month' }
     );

@@ -80,6 +80,7 @@ export interface Database {
           created_at: string;
           id: string;
           limit_amount_pen: number;
+          monthly_base_amount: number | null;
           period_year_month: string;
           user_id: string;
         };
@@ -89,6 +90,7 @@ export interface Database {
           created_at?: string;
           id?: string;
           limit_amount_pen: number;
+          monthly_base_amount?: number | null;
           period_year_month: string;
           user_id: string;
         };
@@ -98,6 +100,7 @@ export interface Database {
           created_at?: string;
           id?: string;
           limit_amount_pen?: number;
+          monthly_base_amount?: number | null;
           period_year_month?: string;
           user_id?: string;
         };

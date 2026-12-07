@@ -47,6 +47,7 @@ export interface HistoricalBudget {
   period: string;
   amount: number;
   categoryId?: string | null;
+  monthlyBase?: number | null;
 }
 
 export interface ProjectionFixedExpense {
@@ -60,20 +61,42 @@ export interface ProjectionFixedExpense {
 
 function projectedBudgetAndFixed(period: string, budgets: HistoricalBudget[], fixed: ProjectionFixedExpense[], rate: number | null) {
   const monthBudgets = budgets.filter((budget) => budget.period === period);
+  const latestByCategory = new Map<string, HistoricalBudget>();
+  for (const budget of budgets) {
+    if (!budget.categoryId || budget.period > period) continue;
+    const previous = latestByCategory.get(budget.categoryId);
+    if (!previous || budget.period > previous.period) latestByCategory.set(budget.categoryId, budget);
+  }
   const applicable = fixed.filter((item) => item.startPeriod <= period && (!item.endPeriod || period < item.endPeriod));
   const budgetByCategory = new Map<string, number>();
   for (const budget of monthBudgets) {
     if (budget.categoryId) budgetByCategory.set(budget.categoryId, (budgetByCategory.get(budget.categoryId) ?? 0) + budget.amount);
   }
+  let baseTotal = 0;
+  let hasBase = false;
+  for (const [category, budget] of latestByCategory) {
+    if (budget.period === period || budget.monthlyBase == null) continue;
+    budgetByCategory.set(category, budget.monthlyBase);
+    baseTotal += budget.monthlyBase;
+    hasBase = true;
+  }
   const fixedByCategory = new Map<string, number>();
   for (const item of applicable) fixedByCategory.set(item.categoryId, (fixedByCategory.get(item.categoryId) ?? 0) + convertAmount(item.amount, item.currency, 'PEN', rate));
   const budgetTotal = monthBudgets.reduce((sum, budget) => sum + budget.amount, 0);
   const additionalFixed = [...fixedByCategory].reduce((sum, [category, amount]) => sum + Math.max(0, amount - (budgetByCategory.get(category) ?? 0)), 0);
-  return { budgetTotal, additionalFixed, hasData: monthBudgets.length > 0 || applicable.length > 0 };
+  return { budgetTotal, baseTotal, additionalFixed, hasData: monthBudgets.length > 0 || hasBase || applicable.length > 0 };
 }
 
 export function buildHistoricalProjections(currentPeriod: string, budgets: HistoricalBudget[], events: ProjectionEvent[], installments: DashboardInstallment[], rate: number | null, fixed: ProjectionFixedExpense[] = []): ProjectionComparisonMonth[] {
   const periods = new Set(budgets.filter((budget) => budget.period < currentPeriod).map((budget) => budget.period));
+  for (const budget of budgets) {
+    if (!budget.categoryId || budget.monthlyBase == null) continue;
+    for (let period = shiftPeriod(budget.period, 1); period < currentPeriod; period = shiftPeriod(period, 1)) {
+      const latest = budgets.filter((item) => item.categoryId === budget.categoryId && item.period <= period).sort((a, b) => b.period.localeCompare(a.period))[0];
+      if (latest?.monthlyBase == null) break;
+      periods.add(period);
+    }
+  }
   for (const item of fixed) {
     for (let period = item.startPeriod; period < currentPeriod && (!item.endPeriod || period < item.endPeriod); period = shiftPeriod(period, 1)) periods.add(period);
   }
@@ -100,7 +123,7 @@ export function buildHistoricalProjections(currentPeriod: string, budgets: Histo
     const toPen = (amount: number, currency: Currency) => convertAmount(amount, currency, 'PEN', rate);
     const income = incomeEvents.length ? roundMoney(incomeEvents.reduce((sum, event) => sum + toPen(event.amount, event.currency), 0)) : null;
     const expenses = fixedAndBudgets.hasData || expenseEvents.length || monthInstallments.length
-      ? roundMoney(fixedAndBudgets.budgetTotal + fixedAndBudgets.additionalFixed + expenseEvents.reduce((sum, event) => sum + toPen(event.amount, event.currency), 0) + monthInstallments.reduce((sum, installment) => sum + toPen(installment.monthlyTotal, installment.currency), 0)) : null;
+      ? roundMoney(fixedAndBudgets.budgetTotal + fixedAndBudgets.baseTotal + fixedAndBudgets.additionalFixed + expenseEvents.reduce((sum, event) => sum + toPen(event.amount, event.currency), 0) + monthInstallments.reduce((sum, installment) => sum + toPen(installment.monthlyTotal, installment.currency), 0)) : null;
     return { period, actualIncome: null, actualExpenses: null, actualNet: null, projectedIncome: income, projectedExpenses: expenses, projectedNet: income !== null && expenses !== null ? roundMoney(income - expenses) : null };
   });
 }
@@ -297,7 +320,7 @@ export function buildProjection(
     }
   }
   return periods.map((period) => {
-    const { budgetTotal: budgetsPen, additionalFixed } = projectedBudgetAndFixed(period, budgets, fixed, rate);
+    const { budgetTotal: budgetsPen, baseTotal, additionalFixed } = projectedBudgetAndFixed(period, budgets, fixed, rate);
     const toPen = (amount: number, currency: Currency) => convertAmount(amount, currency, 'PEN', rate);
     const eventTotals = events
       .filter((event) => event.isRecurring ? event.expectedPeriod <= period : event.expectedPeriod === period)
@@ -327,10 +350,11 @@ export function buildProjection(
       .filter((event) => event.categoryType === 'EXPENSE')
       .map((event) => ({ label: event.name, amount: roundMoney(toPen(event.amount, event.currency)) }));
     if (budgetsPen > 0) expenseDetails.push({ label: 'Presupuestos del mes', amount: roundMoney(budgetsPen) });
+    if (baseTotal > 0) expenseDetails.push({ label: 'Bases mensuales de categorías', amount: roundMoney(baseTotal) });
     if (additionalFixed > 0) expenseDetails.push({ label: 'Gastos fijos no cubiertos por presupuestos', amount: roundMoney(additionalFixed) });
     if (installmentExpenses > 0) expenseDetails.push({ label: 'Cuotas de tarjetas', amount: roundMoney(installmentExpenses) });
     if (loanPaymentPen > 0) expenseDetails.push({ label: 'Cuotas de préstamos', amount: roundMoney(loanPaymentPen) });
-    const expenses = roundMoney(eventTotals.expenses + budgetsPen + additionalFixed + installmentExpenses + loanPaymentPen);
+    const expenses = roundMoney(eventTotals.expenses + budgetsPen + baseTotal + additionalFixed + installmentExpenses + loanPaymentPen);
     const income = roundMoney(eventTotals.income);
     return { period, income, expenses, net: roundMoney(income - expenses), incomeDetails, expenseDetails };
   });

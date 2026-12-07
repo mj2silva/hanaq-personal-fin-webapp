@@ -2,6 +2,22 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { buildFinancialTrajectory, buildHistoricalProjections, buildProjection, buildProjectionComparison } from '../lib/dashboard/calculations.ts';
 
+test('proyecta la base por categoría hasta reemplazarla o retirarla sin duplicar presupuestos ni gastos fijos', () => {
+  const budgets = [
+    { period: '2026-12', amount: 300, categoryId: 'comida', monthlyBase: 200 },
+    { period: '2027-02', amount: 100, categoryId: 'comida', monthlyBase: 150 },
+    { period: '2027-04', amount: 75, categoryId: 'comida', monthlyBase: null },
+    { period: '2026-12', amount: 8500, categoryId: null },
+  ];
+  const fixed = [{ name: 'Servicio', categoryId: 'comida', startPeriod: '2026-12', endPeriod: null, amount: 250, currency: 'PEN' }];
+  const projections = buildProjection('2026-11', 7, [], budgets, [], 0, 4, fixed);
+  assert.deepEqual(projections.map((point) => point.expenses), [0, 8800, 250, 250, 250, 250, 250]);
+  assert.equal(projections[2].expenseDetails.reduce((sum, item) => sum + item.amount, 0), 250);
+  const historical = buildHistoricalProjections('2027-04', budgets, [], [], 4, []);
+  assert.deepEqual(historical.map((point) => [point.period, point.projectedExpenses]), [['2026-12', 8800], ['2027-01', 200], ['2027-02', 100], ['2027-03', 150]]);
+  assert.equal(buildProjection('2027-05', 1, [], budgets, [], 0, 4)[0].expenses, 0);
+});
+
 test('proyecta gastos fijos según vigencia y evita duplicarlos con presupuestos de categoría', () => {
   const fixed = [
     { name: 'Luz', categoryId: 'servicios', startPeriod: '2026-12', endPeriod: '2027-02', amount: 25, currency: 'USD' },

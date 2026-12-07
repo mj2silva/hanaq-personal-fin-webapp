@@ -95,9 +95,14 @@ function BudgetDialog({
             className={fieldClass}
           />
         </label>
+        <MonthlyBaseField value={budget?.monthly_base_amount} />
       </ActionForm>
     </RegistrationDialog>
   );
+}
+
+function MonthlyBaseField({ value }: { value?: number | null }) {
+  return <div><label className="block text-sm">Base mensual opcional PEN<input name="monthlyBaseAmount" type="number" min="0" max="9999999999.99" step="0.01" defaultValue={value ?? ''} placeholder="Sin base" className={fieldClass} /></label><p className="mt-1 text-xs text-zinc-500">Rige desde este mes hasta el siguiente presupuesto de esta categoría. Deja el campo vacío para retirar la base anterior desde este mes; cero es una base válida.</p></div>;
 }
 
 function BudgetConfigurationDialog({
@@ -147,6 +152,7 @@ function BudgetConfigurationDialog({
             className={fieldClass}
           />
         </label>
+        <MonthlyBaseField key={categoryId} value={selectedBudget?.monthly_base_amount} />
       </ActionForm>
     </RegistrationDialog>
   );
@@ -214,7 +220,7 @@ export function MonthPanel({
               const budget = budgetByCategory.get(category.id);
               const usage = budget?.usage ?? 0;
               const percentage = budget && budget.limit_amount_pen > 0 ? Math.round((usage / budget.limit_amount_pen) * 100) : 0;
-              return <li key={category.id} className="space-y-2 py-3 text-sm"><div className="flex items-center justify-between gap-4"><span>{category.name}</span><span className="flex items-center gap-3 text-zinc-500">{budget ? `S/ ${usage.toFixed(2)} de S/ ${budget.limit_amount_pen.toFixed(2)}` : 'Sin tope'}{budget && <BudgetDialog period={period} category={category} budget={budget} />}</span></div>{budget && <div className="h-2 overflow-hidden rounded-full bg-zinc-100 dark:bg-zinc-800"><div className={`h-full rounded-full ${percentage > 100 ? 'bg-red-500' : percentage >= 80 ? 'bg-amber-500' : 'bg-emerald-500'}`} style={{ width: `${Math.min(100, percentage)}%` }} /></div>}</li>;
+              return <li key={category.id} className="space-y-2 py-3 text-sm"><div className="flex items-center justify-between gap-4"><span>{category.name}{budget?.monthly_base_amount != null && <span className="ml-2 text-xs text-zinc-500">Base mensual: PEN {budget.monthly_base_amount.toFixed(2)}</span>}</span><span className="flex items-center gap-3 text-zinc-500">{budget ? `S/ ${usage.toFixed(2)} de S/ ${budget.limit_amount_pen.toFixed(2)}` : 'Sin tope'}{budget && <BudgetDialog period={period} category={category} budget={budget} />}</span></div>{budget && <div className="h-2 overflow-hidden rounded-full bg-zinc-100 dark:bg-zinc-800"><div className={`h-full rounded-full ${percentage > 100 ? 'bg-red-500' : percentage >= 80 ? 'bg-amber-500' : 'bg-emerald-500'}`} style={{ width: `${Math.min(100, percentage)}%` }} /></div>}</li>;
             })}
             {budgets.filter((budget) => budget.category_id === null).map((budget) => <li key={budget.id} className="space-y-2 py-3 text-sm"><div className="flex items-center justify-between gap-4"><span>{budget.name}</span><span className="flex items-center gap-3 text-zinc-500">S/ {budget.usage.toFixed(2)} de S/ {budget.limit_amount_pen.toFixed(2)}<RegistrationDialog title={`Editar ${budget.name}`} description="Actualiza el tope mensual." trigger="Editar"><ActionForm action={saveBudget}><input type="hidden" name="name" value={budget.name ?? ''} /><input type="hidden" name="period" value={period} /><label className="block text-sm">Tope mensual PEN<input name="limitAmountPen" type="number" min="0" step="0.01" required defaultValue={budget.limit_amount_pen} className={fieldClass} /></label></ActionForm></RegistrationDialog></span></div><div className="h-2 overflow-hidden rounded-full bg-zinc-100 dark:bg-zinc-800"><div className="h-full rounded-full bg-emerald-500" style={{ width: `${Math.min(100, budget.limit_amount_pen > 0 ? budget.usage / budget.limit_amount_pen * 100 : 0)}%` }} /></div></li>)}
           </ul>

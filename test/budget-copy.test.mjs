@@ -18,12 +18,13 @@ function harness({ rows = [], now = '2027-01-01T05:30:00Z', authenticated = true
     from(table) {
       assert.equal(table, 'budgets');
       const filters = {};
+      let columns = [];
       return {
-        select() { return this; },
+        select(value) { columns = value.split(',').map((column) => column.trim()); return this; },
         eq(key, value) { filters[key] = value; return this; },
         then(resolve) {
           calls.push({ filters });
-          return Promise.resolve({ data: rows.filter((row) => Object.entries(filters).every(([key, value]) => row[key] === value)).map(({ category_id, name, limit_amount_pen }) => ({ category_id, ...(name === undefined ? {} : { name }), limit_amount_pen })), error: readError ? {} : null }).then(resolve);
+          return Promise.resolve({ data: rows.filter((row) => Object.entries(filters).every(([key, value]) => row[key] === value)).map((row) => Object.fromEntries(columns.filter((column) => column in row).map((column) => [column, row[column]]))), error: readError ? {} : null }).then(resolve);
         },
         upsert(payload, options) {
           calls.push({ payload, options });
@@ -51,10 +52,29 @@ function harness({ rows = [], now = '2027-01-01T05:30:00Z', authenticated = true
   class Clock extends Date { constructor() { super(now); } }
   const actions = {};
   new Function('require', 'exports', 'Date', compiled)(imports, actions, Clock);
-  return { copy: (period) => { const form = new FormData(); if (period) form.set('period', period); return actions.copyPreviousBudgets(null, form); }, rows, calls, paths };
+  return { copy: (period) => { const form = new FormData(); if (period) form.set('period', period); return actions.copyPreviousBudgets(null, form); }, save: (values) => { const form = new FormData(); for (const [key, value] of Object.entries(values)) form.set(key, value); return actions.saveBudget(null, form); }, rows, calls, paths };
 }
 
-const row = (user_id, category_id, period_year_month, limit_amount_pen) => ({ user_id, category_id, period_year_month, limit_amount_pen });
+const row = (user_id, category_id, period_year_month, limit_amount_pen, monthly_base_amount = null) => ({ user_id, category_id, period_year_month, limit_amount_pen, monthly_base_amount });
+
+test('copia la base en PEN y conserva también la retirada de base', async () => {
+  const h = harness({ rows: [row(user, 'a', '2026-12', 100, 25), row(user, 'b', '2026-12', 200, null)] });
+  await h.copy();
+  assert.deepEqual(h.rows.filter((item) => item.period_year_month === '2027-01'), [row(user, 'a', '2027-01', 100, 25), row(user, 'b', '2027-01', 200, null)]);
+});
+
+test('guarda base opcional en PEN y rechaza valores inválidos o presupuestos independientes', async () => {
+  const h = harness();
+  const fields = { categoryId: '01234567-89ab-4cde-8f01-23456789abcd', period: '2027-01', limitAmountPen: '100' };
+  for (const [input, expected] of [['12.50', 12.5], ['0', 0], ['', null]]) {
+    assert.ok((await h.save({ ...fields, monthlyBaseAmount: input })).success);
+    assert.equal(h.calls.at(-1).payload.monthly_base_amount, expected);
+  }
+  const count = h.calls.length;
+  for (const input of ['-1', '1.234', 'NaN', '10000000000']) assert.ok((await h.save({ ...fields, monthlyBaseAmount: input })).error);
+  assert.ok((await h.save({ name: 'Viaje', period: '2027-01', limitAmountPen: '100', monthlyBaseAmount: '2' })).error);
+  assert.equal(h.calls.length, count);
+});
 
 test('copia parcial, repetida y simultánea sin sobrescribir ni cruzar usuarios', async () => {
   const h = harness({ rows: [row(user, 'a', '2026-12', 100), row(user, 'b', '2026-12', 200), row(user, 'a', '2027-01', 999), row('other', 'c', '2026-12', 300)] });

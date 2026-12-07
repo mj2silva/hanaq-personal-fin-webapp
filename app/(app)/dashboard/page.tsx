@@ -159,7 +159,7 @@ async function DashboardContent({ searchParams }: { searchParams: Promise<{ peri
     isRecurring: event.is_recurring_monthly,
     categoryType: event.category_id ? categoryById.get(event.category_id)?.type ?? null : null,
   }));
-  const projectionBudgets = (budgets ?? []).map((budget) => ({ period: budget.period_year_month, amount: budget.limit_amount_pen, categoryId: budget.category_id }));
+  const projectionBudgets = (budgets ?? []).map((budget) => ({ period: budget.period_year_month, amount: budget.limit_amount_pen, categoryId: budget.category_id, monthlyBase: budget.monthly_base_amount }));
   const firstPeriod = user.created_at.slice(0, 7);
   const fixedExpenses = (templates ?? []).flatMap((template) => {
     const changes = (fixedStatuses ?? []).filter((status) => status.fixed_expense_id === template.id);
