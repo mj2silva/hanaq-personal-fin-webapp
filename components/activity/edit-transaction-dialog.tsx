@@ -4,17 +4,19 @@ import { useActionState, useEffect, useRef } from 'react';
 import { Pencil } from 'lucide-react';
 import { editTransaction, type ActivityActionState } from '@/app/(app)/actividad/actions';
 import { dialogClass, fieldClass, primaryButtonClass, selectClass } from './styles';
-import type { OperationReferenceData, Transaction } from './types';
+import type { Category, OperationReferenceData, Transaction } from './types';
 
 const initialState: ActivityActionState = {};
 
 export function EditTransactionDialog({
   transaction,
   cards = [],
+  categories = [],
   transactions = [],
 }: {
   transaction: Transaction;
   cards?: OperationReferenceData['cards'];
+  categories?: Category[];
   transactions?: Transaction[];
 }) {
   const dialogRef = useRef<HTMLDialogElement>(null);
@@ -87,6 +89,12 @@ export function EditTransactionDialog({
 
   const canChangeCard = isDirectCardExpense || isInstallmentExpense;
   const canEditLoanInterest = isLatestLoanPayment;
+  const canEditCategory = transaction.type === 'EXPENSE' && transaction.budget_id === null;
+  const editableCategories = categories.filter(
+    (category) =>
+      category.type === 'EXPENSE' &&
+      (category.is_active || category.id === transaction.category_id)
+  );
 
   return (
     <>
@@ -147,7 +155,42 @@ export function EditTransactionDialog({
                     className={fieldClass}
                   />
                 </label>
+              </>
+            ) : (
+              <p className="text-xs text-zinc-500">
+                {transaction.type === 'LOAN_PAYMENT'
+                  ? 'Solo se puede editar el monto del último pago realizado en este préstamo.'
+                  : 'Por ahora solo se puede modificar la descripción de este tipo de movimiento.'}
+              </p>
+            )}
 
+            {canEditCategory && (
+              <>
+                <input
+                  type="hidden"
+                  name="originalCategoryId"
+                  value={transaction.category_id ?? ''}
+                />
+                <label className="text-sm">
+                  Categoría
+                  <select
+                    name="categoryId"
+                    defaultValue={transaction.category_id ?? ''}
+                    className={selectClass}
+                  >
+                    <option value="">Sin categoría</option>
+                    {editableCategories.map((category) => (
+                      <option key={category.id} value={category.id}>
+                        {category.name}{category.is_active ? '' : ' (inactiva)'}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </>
+            )}
+
+            {canEditAmountAndDate && (
+              <>
                 {canChangeCard && (
                   <>
                     <input type="hidden" name="originalCreditCardId" value={transaction.credit_card_id ?? ''} />
@@ -196,12 +239,6 @@ export function EditTransactionDialog({
                         : 'Ajustará automáticamente los saldos correspondientes.'}
                 </p>
               </>
-            ) : (
-              <p className="text-xs text-zinc-500">
-                {transaction.type === 'LOAN_PAYMENT'
-                  ? 'Solo se puede editar el monto del último pago realizado en este préstamo.'
-                  : 'Por ahora solo se puede modificar la descripción de este tipo de movimiento.'}
-              </p>
             )}
           </div>
           {state.error && (

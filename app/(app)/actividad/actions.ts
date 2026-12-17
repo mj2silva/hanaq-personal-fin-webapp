@@ -328,6 +328,8 @@ export async function editTransaction(
     const date = text(formData, 'date');
     const creditCardId = text(formData, 'creditCardId');
     const loanInterest = text(formData, 'loanInterest');
+    const categoryId = formData.get('categoryId');
+    const originalCategoryId = text(formData, 'originalCategoryId');
 
     if (amount && amount !== text(formData, 'originalAmount')) {
       changes.amount = amountSchema.parse(amount);
@@ -343,7 +345,17 @@ export async function editTransaction(
     }
 
     const { supabase } = await authenticatedClient();
-    const { error } = await supabase.rpc('edit_transaction', { p_transaction_id: transactionId, p_changes: changes });
+    const categoryChanged =
+      typeof categoryId === 'string' &&
+      originalCategoryId !== (categoryId.trim() || undefined);
+    const { error } = categoryChanged
+      ? await supabase.rpc('edit_transaction_with_category', {
+          p_transaction_id: transactionId,
+          p_changes: changes,
+          p_update_category: true,
+          p_category_id: categoryId && categoryId.trim() ? z.string().uuid().parse(categoryId) : null,
+        })
+      : await supabase.rpc('edit_transaction', { p_transaction_id: transactionId, p_changes: changes });
     if (error) throw rpcFailure(error, 'No se pudo editar el movimiento.');
     revalidateActivity();
     return { success: 'Movimiento actualizado.', token: crypto.randomUUID() };

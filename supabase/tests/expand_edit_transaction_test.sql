@@ -10,6 +10,12 @@ VALUES
     ('b1111111-1111-4111-a111-111111111111', 'a1111111-1111-4111-a111-111111111111', 'Cuenta Origen', 'BANK_ACCOUNT', 'PEN', 1000),
     ('b2222222-2222-4222-a222-222222222222', 'a1111111-1111-4111-a111-111111111111', 'Cuenta Destino', 'BANK_ACCOUNT', 'PEN', 500);
 
+INSERT INTO public.categories (id, user_id, name, type, is_active)
+VALUES
+    ('a2222222-2222-4222-a222-222222222222', 'a1111111-1111-4111-a111-111111111111', 'Comida', 'EXPENSE', true),
+    ('a3333333-3333-4333-a333-333333333333', 'a1111111-1111-4111-a111-111111111111', 'Transporte', 'EXPENSE', true),
+    ('a4444444-4444-4444-a444-444444444444', 'a1111111-1111-4111-a111-111111111111', 'Sueldo', 'INCOME', true);
+
 -- Credit cards (closing day 15)
 INSERT INTO public.credit_cards (id, user_id, name, closing_day, payment_due_day, credit_limit_currency, credit_limit_amount, current_debt_pen, current_debt_usd, is_active)
 VALUES
@@ -46,6 +52,18 @@ DO $test$
 DECLARE
     v_failed boolean := false;
 BEGIN
+    -- Change the category without altering financial values
+    PERFORM public.edit_transaction_with_category(
+        'e2222222-2222-4222-a222-222222222222',
+        '{"description":"Compra tarjeta"}',
+        true,
+        'a3333333-3333-4333-a333-333333333333'
+    );
+    IF (SELECT category_id FROM public.transactions WHERE id = 'e2222222-2222-4222-a222-222222222222')
+       <> 'a3333333-3333-4333-a333-333333333333' THEN
+        RAISE EXCEPTION 'Expense category edit failed';
+    END IF;
+
     -- Edit amount to 150
     PERFORM public.edit_transaction('e2222222-2222-4222-a222-222222222222', '{"amount": 150}');
     IF (SELECT current_debt_pen FROM public.credit_cards WHERE id = 'c1111111-1111-4111-a111-111111111111') <> 250 THEN

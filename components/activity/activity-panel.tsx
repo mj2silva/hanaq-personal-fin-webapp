@@ -236,6 +236,7 @@ export function ActivityPanel({
                       <EditTransactionDialog
                         transaction={transaction}
                         cards={data.cards}
+                        categories={data.categories}
                         transactions={transactions}
                       />
                       <DeleteTransactionButton transactionId={transaction.id} description={transaction.description} />

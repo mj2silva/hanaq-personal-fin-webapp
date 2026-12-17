@@ -57,13 +57,18 @@ test('EditTransactionDialog renders modal popup and form fields for simple incom
     shared_split_id: null,
     is_installment: false,
     is_shared_expense: false,
+    budget_id: null,
+    category_id: 'category-1',
     converted_amount: null,
     applied_exchange_rate: null,
     transaction_date: '2026-03-10T12:00:00-05:00',
     created_at: '2026-03-10T12:00:00-05:00',
   };
 
-  const tree = renderComponent('../components/activity/edit-transaction-dialog.tsx', 'EditTransactionDialog', {}, { transaction });
+  const tree = renderComponent('../components/activity/edit-transaction-dialog.tsx', 'EditTransactionDialog', {}, {
+    transaction,
+    categories: [{ id: 'category-1', name: 'Comida', type: 'EXPENSE', is_active: true }],
+  });
   
   // Verify dialog element exists
   const dialogs = findNodes(tree, (n) => n.type === 'dialog');
@@ -76,6 +81,14 @@ test('EditTransactionDialog renders modal popup and form fields for simple incom
   assert.ok(inputNames.includes('description'), 'Has description field');
   assert.ok(inputNames.includes('amount'), 'Has amount field for simple expense');
   assert.ok(inputNames.includes('date'), 'Has date field for simple expense');
+  assert.ok(inputNames.includes('originalCategoryId'), 'Has the original category for comparison');
+
+  const selects = findNodes(tree, (n) => n.type === 'select');
+  const categorySelect = selects.find((select) => select.props?.name === 'categoryId');
+  assert.ok(categorySelect, 'Has a category selector for expenses');
+  assert.equal(categorySelect.props.defaultValue, 'category-1');
+  const categoryOptions = findNodes(categorySelect, (node) => node.type === 'option');
+  assert.ok(categoryOptions.some((option) => option.props.value === 'category-1'));
 
   const descInput = inputs.find((i) => i.props?.name === 'description');
   assert.equal(descInput.props.defaultValue, 'Almuerzo de trabajo');

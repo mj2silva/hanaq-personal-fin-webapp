@@ -986,6 +986,15 @@ export interface Database {
         Args: { p_transaction_id: string; p_changes: Json };
         Returns: Json;
       };
+      edit_transaction_with_category: {
+        Args: {
+          p_transaction_id: string;
+          p_changes: Json;
+          p_update_category: boolean;
+          p_category_id: string | null;
+        };
+        Returns: Json;
+      };
       reconstruct_loan_history: {
         Args: {
           p_loan_id: string;
